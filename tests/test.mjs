@@ -1,0 +1,67 @@
+import assert from 'node:assert/strict';
+import { detectPitch, freqToMidi, midiToName, midiToKey } from '../src/yin.js';
+import { parseMidi } from '../src/midi.js';
+import { keyGeometry, isBlack, FIRST, LAST } from '../src/piano.js';
+
+// --- Détection YIN sur sinus synthétiques (La0 à Do8) ---
+const SR = 44100;
+function sine(freq, n = 4096, harmonics = [1, 0.5, 0.25]) {
+  const b = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    let v = 0;
+    harmonics.forEach((a, h) => { v += a * Math.sin(2 * Math.PI * freq * (h + 1) * i / SR); });
+    b[i] = v * 0.3;
+  }
+  return b;
+}
+let worstCents = 0;
+for (let midi = 21; midi <= 108; midi++) {
+  const f = 440 * Math.pow(2, (midi - 69) / 12);
+  const p = detectPitch(sine(f), SR);
+  assert.ok(p, `aucune détection pour MIDI ${midi}`);
+  const got = Math.round(freqToMidi(p.freq));
+  assert.equal(got, midi, `MIDI ${midi} (${f.toFixed(1)} Hz) détecté comme ${got}`);
+  worstCents = Math.max(worstCents, Math.abs(100 * (freqToMidi(p.freq) - midi)));
+}
+console.log(`YIN : 88/88 touches correctes, erreur max ${worstCents.toFixed(1)} cents`);
+
+// Silence / bruit blanc : pas de note
+assert.equal(detectPitch(new Float32Array(4096), SR), null);
+console.log('YIN : silence ignoré');
+
+// --- Noms et numéros de touche ---
+assert.equal(midiToName(69), 'La4');
+assert.equal(midiToName(60), 'Do4');
+assert.equal(midiToKey(21), 1);
+assert.equal(midiToKey(108), 88);
+
+// --- Clavier : 88 touches, 52 blanches, géométrie dans les bornes ---
+let whites = 0, blacks = 0;
+for (let m = FIRST; m <= LAST; m++) {
+  isBlack(m) ? blacks++ : whites++;
+  const g = keyGeometry(m, 1040);
+  assert.ok(g.x >= -10 && g.x + g.w <= 1050);
+}
+assert.equal(whites, 52);
+assert.equal(blacks, 36);
+console.log('Clavier : 52 blanches + 36 noires');
+
+// --- Parseur MIDI : fichier construit à la main (Do4, Mi4, Sol4 à 120 bpm, noires) ---
+const bytes = [
+  0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 0, 0, 1, 0x01, 0xe0, // MThd, format 0, 1 piste, 480 ppq
+];
+const track = [
+  0x00, 0xff, 0x51, 0x03, 0x07, 0xa1, 0x20,   // tempo 500000 us/noire (120 bpm)
+  0x00, 0x90, 60, 100, 0x83, 0x60, 0x80, 60, 0, // Do4 : 480 ticks = 0,5 s
+  0x00, 0x90, 64, 100, 0x83, 0x60, 0x80, 64, 0, // Mi4
+  0x00, 0x90, 67, 100, 0x83, 0x60, 0x80, 67, 0, // Sol4
+  0x00, 0xff, 0x2f, 0x00,
+];
+const full = new Uint8Array([...bytes, 0x4d, 0x54, 0x72, 0x6b, 0, 0, 0, track.length, ...track]);
+const notes = parseMidi(full.buffer);
+assert.equal(notes.length, 3);
+assert.deepEqual(notes.map((n) => n.midi), [60, 64, 67]);
+assert.ok(Math.abs(notes[1].start - 0.5) < 1e-9 && Math.abs(notes[1].end - 1.0) < 1e-9);
+console.log('MIDI : 3 notes lues avec les bons temps');
+
+console.log('Tous les tests passent.');
