@@ -1,5 +1,6 @@
 import { detectPitch, spectralPitch, rms, freqToMidi, midiToName, midiToKey } from './yin.js';
 import { parseMidi } from './midi.js';
+import { startPrecise } from './precise.js';
 import { drawKeyboard, drawNotes, FIRST, LAST } from './piano.js';
 
 const canvas = document.getElementById('c');
@@ -14,6 +15,7 @@ const SILENCE_RMS = 0.003;   // en dessous : pas de note (micro iPhone assez fai
 const MIN_PROB = 0.7;        // confiance minimale de YIN
 const STABLE_FRAMES = 2;     // trames identiques avant d'accepter une note
 const RELEASE_MS = 90;       // silence toléré avant de clore une note
+const DISPLAY_DELAY = 1.0;   // retard d'affichage en mode IA (s)
 const ONSET_RATIO = 3;       // pic de nouveauté spectrale = nouvelle note
 
 let mode = 'idle';           // 'idle' | 'live' | 'play'
@@ -28,25 +30,33 @@ let candidate = { midi: null, count: 0 };
 let lastSoundAt = 0;
 let heldMidi = null;         // dernière note attaquée (repérée par le spectre)
 
+let stopPrecise = null, micLevel = 0;
+
 async function startMic() {
   stopAll();
   micStream = await navigator.mediaDevices.getUserMedia({
     audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
   });
-  audioCtx = new AudioContext();
-  const src = audioCtx.createMediaStreamSource(micStream);
-  analyser = audioCtx.createAnalyser();
-  analyser.fftSize = 4096;
-  sampleBuf = new Float32Array(analyser.fftSize);
-  analyser.smoothingTimeConstant = 0;
-  const bins = analyser.frequencyBinCount;
-  specDb = new Float32Array(bins); specMag = new Float32Array(bins);
-  prevMag = new Float32Array(bins); fluxBuf = new Float32Array(bins); fluxAvg = 0;
-  src.connect(analyser);
-  liveNotes = []; current = null; candidate = { midi: null, count: 0 }; heldMidi = null;
+  liveNotes = []; current = null;
   mode = 'live';
   micBtn.classList.add('on');
   micBtn.textContent = 'Arrêter le micro';
+  noteLabel.textContent = 'Chargement de l’IA…';
+  stopPrecise = await startPrecise(
+    micStream,
+    (notes) => { liveNotes.push(...notes); },
+    (lvl) => { micLevel = lvl; },
+  );
+}
+
+function processPrecise(nowSec) {
+  const maxAge = canvas.height / PX_PER_SEC + 2;
+  while (liveNotes.length && nowSec - liveNotes[0].end > maxAge) liveNotes.shift();
+  const bars = Math.min(5, Math.round(micLevel / SILENCE_RMS));
+  const last = liveNotes[liveNotes.length - 1];
+  noteLabel.textContent = last && nowSec - last.end < 2
+    ? `${midiToName(last.midi)}  (touche ${midiToKey(last.midi)})`
+    : `Écoute ${'▮'.repeat(bars)}${'▯'.repeat(5 - bars)}`;
 }
 
 function processMic(nowSec) {
@@ -163,6 +173,7 @@ playBtn.addEventListener('click', () => {
 
 // ---------- Commun ----------
 function stopAll() {
+  if (stopPrecise) { stopPrecise(); stopPrecise = null; }
   if (micStream) micStream.getTracks().forEach((t) => t.stop());
   if (audioCtx) { audioCtx.close(); audioCtx = null; }
   scheduled = [];
@@ -197,10 +208,12 @@ function frame() {
   ctx.fillRect(0, 0, W, H);
 
   const active = new Set();
-  if (mode === 'live' && analyser) {
-    processMic(nowSec);
-    drawNotes(ctx, liveNotes, nowSec, top, W, PX_PER_SEC, 'live');
-    if (current) active.add(current.midi);
+  if (mode === 'live') {
+    // Les notes arrivent avec ~1 s de retard : on décale l'affichage d'autant.
+    const t = nowSec - DISPLAY_DELAY;
+    processPrecise(nowSec);
+    drawNotes(ctx, liveNotes, t, top, W, PX_PER_SEC, 'live');
+    for (const n of liveNotes) if (n.start <= t && t < n.end) active.add(n.midi);
   } else if (mode === 'play') {
     const t = playing ? nowSec - playStart : pausedAt;
     drawNotes(ctx, midiNotes, t, top, W, PX_PER_SEC, 'play');
