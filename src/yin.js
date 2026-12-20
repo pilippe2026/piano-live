@@ -1,7 +1,7 @@
 // Détection de hauteur monophonique (algorithme YIN).
 // detectPitch(buffer, sampleRate) -> { freq, prob } ou null si aucune note claire.
 
-export function detectPitch(buf, sampleRate, threshold = 0.15) {
+export function detectPitch(buf, sampleRate, threshold = 0.2) {
   const half = Math.floor(buf.length / 2);
   const d = new Float32Array(half);
 
@@ -32,7 +32,14 @@ export function detectPitch(buf, sampleRate, threshold = 0.15) {
       break;
     }
   }
-  if (tauEst === -1) return null;
+  // Aucun minimum sous le seuil (vrai piano, pièce bruyante) : on prend le
+  // minimum global s'il reste assez net.
+  if (tauEst === -1) {
+    let best = 2;
+    for (let tau = 3; tau < half; tau++) if (d[tau] < d[best]) best = tau;
+    if (d[best] >= 0.5) return null;
+    tauEst = best;
+  }
 
   // 4) Interpolation parabolique pour affiner la période
   const x0 = tauEst > 1 ? tauEst - 1 : tauEst;

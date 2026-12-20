@@ -10,8 +10,8 @@ const midiInput = document.getElementById('midi');
 const noteLabel = document.getElementById('note');
 
 const PX_PER_SEC = 140;      // vitesse de défilement
-const SILENCE_RMS = 0.01;    // en dessous : pas de note
-const MIN_PROB = 0.85;       // confiance minimale de YIN
+const SILENCE_RMS = 0.003;   // en dessous : pas de note (micro iPhone assez faible)
+const MIN_PROB = 0.7;        // confiance minimale de YIN
 const STABLE_FRAMES = 2;     // trames identiques avant d'accepter une note
 const RELEASE_MS = 90;       // silence toléré avant de clore une note
 
@@ -71,7 +71,10 @@ function processMic(nowSec) {
   // On ne garde que ce qui est encore visible
   const maxAge = canvas.height / PX_PER_SEC + 2;
   while (liveNotes.length && liveNotes[0].end !== null && nowSec - liveNotes[0].end > maxAge) liveNotes.shift();
-  noteLabel.textContent = current ? `${midiToName(current.midi)}  (touche ${midiToKey(current.midi)})` : '–';
+  const bars = Math.min(5, Math.round(level / SILENCE_RMS));
+  noteLabel.textContent = current
+    ? `${midiToName(current.midi)}  (touche ${midiToKey(current.midi)})`
+    : `Écoute ${'▮'.repeat(bars)}${'▯'.repeat(5 - bars)}`;
 }
 
 // ---------- Mode lecture MIDI ----------
