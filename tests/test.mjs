@@ -65,3 +65,18 @@ assert.ok(Math.abs(notes[1].start - 0.5) < 1e-9 && Math.abs(notes[1].end - 1.0) 
 console.log('MIDI : 3 notes lues avec les bons temps');
 
 console.log('Tous les tests passent.');
+
+// Spectre : la note jouée est retrouvée à partir de ses harmoniques (Do3 à Do6)
+{
+  const { spectralPitch } = await import('../src/yin.js');
+  const N = 4096, SR2 = 48000;
+  for (let m = 48; m <= 84; m++) {
+    const mag = new Float32Array(N / 2), f = 440 * 2 ** ((m - 69) / 12);
+    [0.4, 1, 0.6, 0.5, 0.3].forEach((a, k) => {
+      const b = Math.round(f * (k + 1) * Math.sqrt(1 + 0.0004 * (k + 1) ** 2) / (SR2 / N));
+      if (b < mag.length) mag[b] = a;
+    });
+    assert.equal(spectralPitch(mag, SR2, N).midi, m);
+  }
+  console.log('Spectre : notes du centre retrouvées');
+}

@@ -1,4 +1,4 @@
-import { detectPitch, rms, freqToMidi, midiToName, midiToKey } from './yin.js';
+import { detectPitch, spectralPitch, rms, freqToMidi, midiToName, midiToKey } from './yin.js';
 import { parseMidi } from './midi.js';
 import { drawKeyboard, drawNotes, FIRST, LAST } from './piano.js';
 
@@ -14,16 +14,19 @@ const SILENCE_RMS = 0.003;   // en dessous : pas de note (micro iPhone assez fai
 const MIN_PROB = 0.7;        // confiance minimale de YIN
 const STABLE_FRAMES = 2;     // trames identiques avant d'accepter une note
 const RELEASE_MS = 90;       // silence toléré avant de clore une note
+const ONSET_RATIO = 3;       // pic de nouveauté spectrale = nouvelle note
 
 let mode = 'idle';           // 'idle' | 'live' | 'play'
 let audioCtx = null;
 
 // ---------- Mode micro ----------
 let analyser = null, micStream = null, sampleBuf = null;
+let specDb = null, specMag = null, prevMag = null, fluxBuf = null, fluxAvg = 0;
 let liveNotes = [];
 let current = null;          // note en cours { midi, start, end }
 let candidate = { midi: null, count: 0 };
 let lastSoundAt = 0;
+let heldMidi = null;         // dernière note attaquée (repérée par le spectre)
 
 async function startMic() {
   stopAll();
@@ -35,8 +38,12 @@ async function startMic() {
   analyser = audioCtx.createAnalyser();
   analyser.fftSize = 4096;
   sampleBuf = new Float32Array(analyser.fftSize);
+  analyser.smoothingTimeConstant = 0;
+  const bins = analyser.frequencyBinCount;
+  specDb = new Float32Array(bins); specMag = new Float32Array(bins);
+  prevMag = new Float32Array(bins); fluxBuf = new Float32Array(bins); fluxAvg = 0;
   src.connect(analyser);
-  liveNotes = []; current = null; candidate = { midi: null, count: 0 };
+  liveNotes = []; current = null; candidate = { midi: null, count: 0 }; heldMidi = null;
   mode = 'live';
   micBtn.classList.add('on');
   micBtn.textContent = 'Arrêter le micro';
@@ -45,13 +52,37 @@ async function startMic() {
 function processMic(nowSec) {
   analyser.getFloatTimeDomainData(sampleBuf);
   const level = rms(sampleBuf);
+  // Spectre et « nouveauté » (ce qui vient d'apparaître depuis l'image précédente)
+  analyser.getFloatFrequencyData(specDb);
+  let flux = 0;
+  for (let i = 0; i < specDb.length; i++) {
+    const m = Math.pow(10, specDb[i] / 20);
+    const d = m - prevMag[i];
+    fluxBuf[i] = d > 0 ? d : 0;
+    flux += fluxBuf[i];
+    prevMag[i] = specMag[i] = m;
+  }
+  const onset = flux > ONSET_RATIO * fluxAvg && flux > 1e-3;
+  fluxAvg = 0.9 * fluxAvg + 0.1 * flux;
+
   let midi = null;
   if (level > SILENCE_RMS) {
+    if (onset) {
+      // Nouvelle note : on cherche la hauteur dans ce qui vient d'apparaître,
+      // même si la note précédente résonne encore.
+      const s = spectralPitch(fluxBuf, audioCtx.sampleRate, analyser.fftSize, FIRST, LAST);
+      if (s) { heldMidi = s.midi; candidate = { midi: s.midi, count: STABLE_FRAMES - 1 }; }
+    }
     const p = detectPitch(sampleBuf, audioCtx.sampleRate);
     if (p && p.prob >= MIN_PROB) {
       const m = Math.round(freqToMidi(p.freq));
       if (m >= FIRST && m <= LAST) midi = m;
     }
+    // YIN perdu (plusieurs notes mêlées) : on garde la dernière note attaquée.
+    // YIN ne corrige la note attaquée que d'une octave (erreur classique du spectre).
+    if (heldMidi !== null && (midi === null || (midi - heldMidi) % 12 !== 0)) midi = heldMidi;
+  } else {
+    heldMidi = null;
   }
   if (midi !== null) {
     lastSoundAt = nowSec;
