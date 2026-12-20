@@ -11,7 +11,11 @@ let lib = null, model = null;
 
 export async function loadModel() {
   if (!lib) lib = await import(BP_URL);
-  if (!model) model = new lib.BasicPitch(MODEL_URL);
+  if (!model) {
+    model = new lib.BasicPitch(MODEL_URL);
+    // Premier passage à vide : compile le modèle (plusieurs secondes la 1re fois).
+    await model.evaluateModel(new Float32Array(WIN), () => {}, () => {});
+  }
   return model;
 }
 
