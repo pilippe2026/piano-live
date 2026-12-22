@@ -1,14 +1,15 @@
 import { detectPitch, spectralPitch, rms, freqToMidi, midiToName, midiToKey } from './yin.js';
 import { parseMidi } from './midi.js';
 import { startPrecise } from './precise.js';
-import { drawKeyboard, drawNotes, FIRST, LAST } from './piano.js';
+import { drawCurtain, drawKeyboard, drawNotes, viewFor, FULL_VIEW, FIRST, LAST } from './piano.js';
 
 const canvas = document.getElementById('c');
 const ctx = canvas.getContext('2d');
-const micBtn = document.getElementById('mic');
-const playBtn = document.getElementById('play');
-const midiInput = document.getElementById('midi');
-const noteLabel = document.getElementById('note');
+const $ = (id) => document.getElementById(id);
+const stage = $('stage'), home = $('home'), topBar = $('top'), msg = $('msg');
+const micBtn = $('mic'), playBtn = $('play'), zoomBtn = $('zoom'), seek = $('seek');
+const midiInput = $('midi');
+const noteLabel = $('note'), info = $('info'), level = $('level');
 
 const PX_PER_SEC = 140;      // vitesse de défilement
 const SILENCE_RMS = 0.003;   // en dessous : pas de note (micro iPhone assez faible)
@@ -32,31 +33,37 @@ let heldMidi = null;         // dernière note attaquée (repérée par le spect
 
 let stopPrecise = null, micLevel = 0;
 
+let session = 0;             // change à chaque arrêt : annule un démarrage en cours
+
 async function startMic() {
   stopAll();
-  micStream = await navigator.mediaDevices.getUserMedia({
+  const mine = session;
+  const stream = await navigator.mediaDevices.getUserMedia({
     audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
   });
-  liveNotes = []; current = null;
-  mode = 'live';
-  micBtn.classList.add('on');
-  micBtn.textContent = 'Arrêter le micro';
-  noteLabel.textContent = 'Chargement de l’IA…';
-  stopPrecise = await startPrecise(
+  if (mine !== session) { stream.getTracks().forEach((t) => t.stop()); return; }
+  micStream = stream;
+  liveNotes = []; current = null; micLevel = 0;
+  range = { min: 60, max: 72 };
+  showPlayer('live');
+  info.textContent = 'Chargement de l’IA…';
+  const stop = await startPrecise(
     micStream,
-    (notes) => { liveNotes.push(...notes); },
+    (notes) => { if (mine === session) liveNotes.push(...notes); },
     (lvl) => { micLevel = lvl; },
   );
+  if (mine !== session) { stop(); return; }
+  stopPrecise = stop;
 }
 
 function processPrecise(nowSec) {
-  const maxAge = canvas.height / PX_PER_SEC + 2;
+  const maxAge = innerHeight / PX_PER_SEC + 2;
   while (liveNotes.length && nowSec - liveNotes[0].end > maxAge) liveNotes.shift();
-  const bars = Math.min(5, Math.round(micLevel / SILENCE_RMS));
+  if (!stopPrecise) return; // l'IA se charge encore
+  level.firstElementChild.style.transform = `scaleX(${Math.min(1, micLevel / SILENCE_RMS / 5)})`;
   const last = liveNotes[liveNotes.length - 1];
-  noteLabel.textContent = last && nowSec - last.end < 2
-    ? `${midiToName(last.midi)}  (touche ${midiToKey(last.midi)})`
-    : `Écoute ${'▮'.repeat(bars)}${'▯'.repeat(5 - bars)}`;
+  setText(info, last && nowSec - last.end < 2
+    ? `Touche ${midiToKey(last.midi)} sur 88` : 'Je vous écoute');
 }
 
 function processMic(nowSec) {
@@ -119,18 +126,31 @@ function processMic(nowSec) {
 }
 
 // ---------- Mode lecture MIDI ----------
-let midiNotes = [], playStart = 0, playing = false, pausedAt = 0;
+const LEAD_IN = -2;          // 2 s d'avance avant la première note
+let midiNotes = [], playStart = 0, playing = false, pausedAt = 0, duration = 0;
 
 midiInput.addEventListener('change', async () => {
   const file = midiInput.files[0];
   if (!file) return;
   stopAll();
-  midiNotes = parseMidi(await file.arrayBuffer());
-  pausedAt = -2; // 2 s d'avance avant la première note
-  mode = 'play';
-  playBtn.disabled = false;
-  playBtn.textContent = 'Lecture';
-  noteLabel.textContent = `${midiNotes.length} notes`;
+  const mine = session;
+  let notes = [];
+  try { notes = parseMidi(await file.arrayBuffer()); } catch (e) { console.error(e); }
+  midiInput.value = ''; // permet de rouvrir le même fichier
+  if (mine !== session) return;
+  if (!notes.length) { showMessage('Aucune note trouvée. Choisissez un fichier .mid ou .midi.'); return; }
+  midiNotes = notes;
+  duration = 0;
+  range = { min: LAST, max: FIRST };
+  for (const n of notes) {
+    duration = Math.max(duration, n.end);
+    range.min = Math.min(range.min, n.midi);
+    range.max = Math.max(range.max, n.midi);
+  }
+  pausedAt = LEAD_IN;
+  seek.max = duration;
+  showPlayer('play');
+  info.textContent = file.name.replace(/\.midi?$/i, '');
 });
 
 function scheduleSound(fromSec) {
@@ -155,71 +175,172 @@ function scheduleSound(fromSec) {
 }
 let scheduled = [];
 
+function setPlayIcon() {
+  playBtn.setAttribute('aria-label', playing ? 'Pause' : 'Lecture');
+  playBtn.querySelector('path').setAttribute('d', playing ? 'M5 3h4v14H5zM11 3h4v14h-4z' : 'M5 2.5v15L17.5 10z');
+}
+
+function play() {
+  playStart = performance.now() / 1000 - pausedAt;
+  playing = true;
+  scheduleSound(pausedAt);
+  setPlayIcon();
+}
+
+function pause() {
+  if (playing) pausedAt = performance.now() / 1000 - playStart;
+  playing = false;
+  scheduled.forEach((o) => { try { o.stop(); } catch (_) {} });
+  scheduled = [];
+  setPlayIcon();
+  dirty = true;
+}
+
 playBtn.addEventListener('click', () => {
   if (mode !== 'play') return;
-  if (!playing) {
-    playStart = performance.now() / 1000 - pausedAt;
-    playing = true;
-    playBtn.textContent = 'Pause';
-    scheduleSound(pausedAt);
-  } else {
-    pausedAt = performance.now() / 1000 - playStart;
-    playing = false;
-    playBtn.textContent = 'Lecture';
-    scheduled.forEach((o) => { try { o.stop(); } catch (_) {} });
-    scheduled = [];
-  }
+  if (playing) pause(); else play();
 });
 
-// ---------- Commun ----------
+// Déplacement dans le morceau : silence pendant le geste, reprise au relâchement
+let resumeAfterSeek = false;
+seek.addEventListener('input', () => {
+  if (playing) { pause(); resumeAfterSeek = true; }
+  pausedAt = Number(seek.value);
+  dirty = true;
+});
+seek.addEventListener('change', () => {
+  if (resumeAfterSeek && mode === 'play') play();
+  resumeAfterSeek = false;
+});
+
+// ---------- Écrans ----------
+function setText(el, text) { if (el.textContent !== text) el.textContent = text; }
+
+function showMessage(text) { msg.textContent = text; msg.hidden = !text; }
+
+function showPlayer(newMode) {
+  mode = newMode;
+  home.hidden = true;
+  topBar.hidden = false;
+  level.hidden = mode !== 'live';
+  seek.hidden = playBtn.hidden = mode !== 'play';
+  level.firstElementChild.style.transform = 'scaleX(0)';
+  noteLabel.textContent = '';
+  setPlayIcon();
+  dirty = true;
+}
+
 function stopAll() {
+  session++;
   if (stopPrecise) { stopPrecise(); stopPrecise = null; }
   if (micStream) micStream.getTracks().forEach((t) => t.stop());
   if (audioCtx) { audioCtx.close(); audioCtx = null; }
   scheduled = [];
-  micStream = null; analyser = null; playing = false;
-  micBtn.classList.remove('on');
-  micBtn.textContent = 'Micro';
-  playBtn.disabled = true;
+  micStream = null; analyser = null; playing = false; resumeAfterSeek = false;
   mode = 'idle';
-  noteLabel.textContent = '–';
+  home.hidden = false;
+  topBar.hidden = true;
+  showMessage('');
+  dirty = true;
 }
 
 micBtn.addEventListener('click', () => {
-  if (mode === 'live') stopAll();
-  else startMic().catch((e) => { noteLabel.textContent = 'Micro refusé'; console.error(e); });
+  startMic().catch((e) => {
+    console.error(e);
+    stopAll();
+    showMessage(e.name === 'NotAllowedError'
+      ? 'Le micro est bloqué. Autorisez-le pour ce site dans les réglages, puis réessayez.'
+      : 'L’écoute n’a pas pu démarrer. Vérifiez votre connexion, puis réessayez.');
+  });
 });
+$('open').addEventListener('click', () => midiInput.click());
+$('back').addEventListener('click', stopAll);
+
+// ---------- Cadrage du clavier ----------
+let zoomed = true;
+let range = { min: 60, max: 72 };   // notes à garder visibles
+let view = viewFor(range.min, range.max);
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+
+function setZoom(on) {
+  zoomed = on;
+  zoomBtn.textContent = on ? '88 touches' : 'Zoom';
+  dirty = true;
+}
+zoomBtn.addEventListener('click', () => setZoom(!zoomed));
+
+// Rapproche la vue de sa cible ; renvoie true tant qu'elle bouge
+function moveView() {
+  const to = zoomed ? viewFor(range.min, range.max) : FULL_VIEW;
+  const d0 = to.x0 - view.x0, d1 = to.x1 - view.x1;
+  if (!d0 && !d1) return false;
+  view = still.matches || Math.abs(d0) + Math.abs(d1) < 0.02
+    ? to : { x0: view.x0 + d0 * 0.15, x1: view.x1 + d1 * 0.15 };
+  return true;
+}
+
+// ---------- Dessin ----------
+const curtain = document.createElement('canvas');
+let W = 0, H = 0, safeBottom = 0, dirty = true;
 
 function resize() {
   const dpr = window.devicePixelRatio || 1;
-  canvas.width = innerWidth * dpr;
-  canvas.height = innerHeight * dpr;
+  W = stage.clientWidth; H = stage.clientHeight;
+  for (const cv of [canvas, curtain]) { cv.width = W * dpr; cv.height = H * dpr; }
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const cc = curtain.getContext('2d');
+  cc.setTransform(dpr, 0, 0, dpr, 0, 0);
+  drawCurtain(cc, W, H - keyboardHeight());
+  safeBottom = parseFloat(getComputedStyle(home).scrollPaddingBottom) || 0;
+  dirty = true;
 }
-addEventListener('resize', resize);
-resize();
+const keyboardHeight = () => (W > H ? Math.min(220, H * 0.3) : H * 0.22);
+
+function showActive(active, nowSec) {
+  const midis = [...active].sort((a, b) => a - b);
+  if (midis.length) {
+    lastActiveAt = nowSec;
+    setText(noteLabel, midis.length === 1 ? midiToName(midis[0])
+      : [...new Set(midis.map((m) => midiToName(m).replace(/-?\d+$/, '')))].join(' '));
+  } else if (nowSec - lastActiveAt > 1.5) setText(noteLabel, '');
+}
+let lastActiveAt = 0;
 
 function frame() {
-  const W = innerWidth, H = innerHeight;
-  const kbH = Math.min(170, H * 0.24);
+  requestAnimationFrame(frame);
+  const moving = moveView();
+  if (!moving && !dirty && mode !== 'live' && !playing) return; // rien ne bouge : on économise la batterie
+  dirty = false;
+  const kbH = keyboardHeight();
   const top = H - kbH;
+  const ceiling = topBar.offsetHeight;
   const nowSec = performance.now() / 1000;
-  ctx.fillStyle = '#14161a';
-  ctx.fillRect(0, 0, W, H);
+  ctx.drawImage(curtain, 0, 0, W, H);
 
   const active = new Set();
   if (mode === 'live') {
     // Les notes arrivent avec ~1 s de retard : on décale l'affichage d'autant.
     const t = nowSec - DISPLAY_DELAY;
     processPrecise(nowSec);
-    drawNotes(ctx, liveNotes, t, top, W, PX_PER_SEC, 'live');
-    for (const n of liveNotes) if (n.start <= t && t < n.end) active.add(n.midi);
+    for (const n of liveNotes) {
+      range.min = Math.min(range.min, n.midi);
+      range.max = Math.max(range.max, n.midi);
+      if (n.start <= t && t < n.end) active.add(n.midi);
+    }
+    drawNotes(ctx, liveNotes, t, ceiling, top, W, PX_PER_SEC, 'live', view);
   } else if (mode === 'play') {
-    const t = playing ? nowSec - playStart : pausedAt;
-    drawNotes(ctx, midiNotes, t, top, W, PX_PER_SEC, 'play');
+    let t = playing ? nowSec - playStart : pausedAt;
+    if (playing && t > duration + 1) { pause(); t = pausedAt = LEAD_IN; lastActiveAt = 0; } // fin : retour au début
     for (const n of midiNotes) if (n.start <= t && t < n.end) active.add(n.midi);
+    drawNotes(ctx, midiNotes, t, ceiling, top, W, PX_PER_SEC, 'play', view);
+    if (!resumeAfterSeek) seek.value = Math.max(0, t);
+    seek.style.setProperty('--p', `${(Math.max(0, t) / duration) * 100}%`);
   }
-  drawKeyboard(ctx, top, W, kbH, active);
-  requestAnimationFrame(frame);
+  if (mode !== 'idle') showActive(active, nowSec);
+  drawKeyboard(ctx, top, W, kbH, active, view, safeBottom);
 }
+
+setZoom(true);
+new ResizeObserver(resize).observe(stage);
+resize();
 frame();
