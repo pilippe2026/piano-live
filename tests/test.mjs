@@ -80,3 +80,21 @@ console.log('Tous les tests passent.');
   }
   console.log('Spectre : notes du centre retrouvées');
 }
+
+// IA : volume, fantômes, raccord des notes
+{
+  const { normalize, removeGhosts, findSame } = await import('../src/precise.js');
+  const b = Float32Array.from([0.01, -0.02, 0.005]);
+  normalize(b); assert.ok(Math.abs(Math.max(...b.map(Math.abs)) - 0.4) < 1e-6); // gain plafonné x20
+  const silence = Float32Array.from([0.001, -0.001]); normalize(silence); assert.equal(silence[0], Math.fround(0.001));
+  const ns = [
+    { pitchMidi: 60, startTimeSeconds: 0.1, amplitude: 0.9 },
+    { pitchMidi: 72, startTimeSeconds: 0.12, amplitude: 0.4 },  // fantôme
+    { pitchMidi: 64, startTimeSeconds: 0.1, amplitude: 0.5 },   // vraie note (accord)
+    { pitchMidi: 84, startTimeSeconds: 0.1, amplitude: 0.95 },  // forte : gardée
+  ];
+  assert.deepEqual(removeGhosts(ns).map((n) => n.pitchMidi), [60, 64, 84]);
+  assert.ok(findSame([{ midi: 60, start: 1.0, end: 1.5 }], 60, 1.1));
+  assert.equal(findSame([{ midi: 60, start: 1.0, end: 1.5 }], 61, 1.0), undefined);
+  console.log('IA : volume, fantômes et raccord OK');
+}
