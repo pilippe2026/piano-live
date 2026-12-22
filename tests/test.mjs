@@ -94,7 +94,7 @@ console.log('Tous les tests passent.');
 {
   const { normalize, removeGhosts, findSame } = await import('../src/precise.js');
   const b = Float32Array.from([0.01, -0.02, 0.005]);
-  normalize(b); assert.ok(Math.abs(Math.max(...b.map(Math.abs)) - 0.4) < 1e-6); // gain plafonné x20
+  normalize(b); assert.ok(Math.abs(Math.max(...b.map(Math.abs)) - 0.16) < 1e-6); // gain plafonné x8
   const silence = Float32Array.from([0.001, -0.001]); normalize(silence); assert.equal(silence[0], Math.fround(0.001));
   const ns = [
     { pitchMidi: 60, startTimeSeconds: 0.1, amplitude: 0.9 },
@@ -106,4 +106,16 @@ console.log('Tous les tests passent.');
   assert.ok(findSame([{ midi: 60, start: 1.0, end: 1.5 }], 60, 1.1));
   assert.equal(findSame([{ midi: 60, start: 1.0, end: 1.5 }], 61, 1.0), undefined);
   console.log('IA : volume, fantômes et raccord OK');
+}
+
+// Bruit de la pièce : seuils et filtre
+{
+  const { thresholds, isLoud } = await import('../src/precise.js');
+  const lo = thresholds(0), hi = thresholds(1), mid = thresholds(0.4);
+  assert.ok(lo.ratio > mid.ratio && mid.ratio > hi.ratio && lo.minAmp > hi.minAmp);
+  const chunks = [{ t: 1.0, rms: 0.002 }, { t: 1.2, rms: 0.03 }];
+  assert.ok(isLoud(chunks, 1.1, 0.002, mid.ratio));        // vraie note jouée
+  assert.ok(!isLoud(chunks, 0.5, 0.002, mid.ratio));       // rien de fort à ce moment
+  assert.ok(!isLoud([{ t: 1, rms: 0.004 }], 1, 0.002, mid.ratio)); // bruit à peine au-dessus du fond
+  console.log('Bruit : seuils et filtre OK');
 }

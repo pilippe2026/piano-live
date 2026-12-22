@@ -1,6 +1,6 @@
 import { detectPitch, spectralPitch, rms, freqToMidi, midiToName, midiToKey } from './yin.js';
 import { parseMidi } from './midi.js';
-import { startPrecise } from './precise.js';
+import { startPrecise, getSensitivity, setSensitivity } from './precise.js';
 import { drawCurtain, drawKeyboard, drawNotes, viewFor, FULL_VIEW, FIRST, LAST } from './piano.js';
 
 const canvas = document.getElementById('c');
@@ -32,6 +32,14 @@ let lastSoundAt = 0;
 let heldMidi = null;         // dernière note attaquée (repérée par le spectre)
 
 let stopPrecise = null, micLevel = 0;
+const sens = document.getElementById('sens');
+let sensShownUntil = 0;
+sens.value = getSensitivity();
+sens.addEventListener('input', () => {
+  setSensitivity(Number(sens.value));
+  sensShownUntil = performance.now() / 1000 + 1.5;
+  setText(info, `Sensibilité ${Math.round(sens.value * 100)} %`);
+});
 
 let session = 0;             // change à chaque arrêt : annule un démarrage en cours
 
@@ -62,6 +70,7 @@ function processPrecise(nowSec) {
   if (!stopPrecise) return; // l'IA se charge encore
   level.firstElementChild.style.transform = `scaleX(${Math.min(1, micLevel / SILENCE_RMS / 5)})`;
   const last = liveNotes[liveNotes.length - 1];
+  if (nowSec < sensShownUntil) return;
   setText(info, last && nowSec - last.end < 2
     ? `Touche ${midiToKey(last.midi)} sur 88` : 'Je vous écoute');
 }
@@ -222,7 +231,7 @@ function showPlayer(newMode) {
   mode = newMode;
   home.hidden = true;
   topBar.hidden = false;
-  level.hidden = mode !== 'live';
+  level.hidden = sens.hidden = mode !== 'live';
   seek.hidden = playBtn.hidden = mode !== 'play';
   level.firstElementChild.style.transform = 'scaleX(0)';
   noteLabel.textContent = '';
