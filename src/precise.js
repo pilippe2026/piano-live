@@ -9,15 +9,37 @@ const EDGE = 0.25;                // fin de fenêtre ignorée (notes encore inco
 
 const MIN_HZ = 27.5, MAX_HZ = 4186; // les 88 touches du piano
 
+// Sensibilité du micro, de 0 (seulement les notes nettes) à 1 (tout capter).
+// Gardée sur l'appareil. 0,4 par défaut : le bruit de la pièce est ignoré.
+let sens = Number(globalThis.localStorage?.getItem('pl-sens') ?? 0.4);
+if (!(sens >= 0 && sens <= 1)) sens = 0.4;
+export function getSensitivity() { return sens; }
+export function setSensitivity(v) {
+  sens = Math.min(1, Math.max(0, v));
+  try { localStorage.setItem('pl-sens', String(sens)); } catch (_) {}
+}
+// Seuils tirés de la sensibilité : écart minimal au-dessus du bruit de fond
+// (x8 à x2), confiance minimale d'une note (0,45 à 0,2), seuil d'attaque.
+export function thresholds(s = sens) {
+  return { ratio: 8 * Math.pow(0.25, s), minAmp: 0.45 - 0.25 * s, onset: 0.65 - 0.3 * s };
+}
+
+// Une note est gardée si le son, au moment où elle commence, dépasse nettement
+// le bruit de fond. chunks : [{ t, rms }] du plus ancien au plus récent.
+export function isLoud(chunks, start, floor, ratio) {
+  const need = Math.max(floor * ratio, 0.002);
+  return chunks.some((c) => c.t >= start - 0.05 && c.t <= start + 0.3 && c.rms >= need);
+}
+
 let lib = null, model = null;
 
 // Monte le volume des sons faibles (micro iPhone) : crête ramenée à 0,9,
-// gain limité à x20 pour ne pas amplifier le simple bruit de la pièce.
+// gain limité à x8 pour ne pas amplifier le simple bruit de la pièce.
 export function normalize(buf) {
   let peak = 0;
   for (let i = 0; i < buf.length; i++) { const a = Math.abs(buf[i]); if (a > peak) peak = a; }
   if (peak < 0.002) return buf;
-  const g = Math.min(0.9 / peak, 20);
+  const g = Math.min(0.9 / peak, 8);
   for (let i = 0; i < buf.length; i++) buf[i] *= g;
   return buf;
 }
@@ -56,6 +78,8 @@ export async function startPrecise(stream, onNotes, onLevel) {
   const ring = new Float32Array(WIN);
   let filled = 0, sinceLast = 0, busy = false, acceptedUntil = 0, endTime = 0;
   const recent = [];               // notes déjà envoyées, encore dans la fenêtre
+  const chunks = [];               // niveau de chaque bloc de son des 2,5 dernières s
+  let floor = null;                // bruit de fond estimé (monte lentement, descend vite)
 
   proc.onaudioprocess = (e) => {
     const x = e.inputBuffer.getChannelData(0);
@@ -65,7 +89,11 @@ export async function startPrecise(stream, onNotes, onLevel) {
     sinceLast += x.length;
     endTime = performance.now() / 1000;
     let s = 0; for (let i = 0; i < x.length; i++) s += x[i] * x[i];
-    onLevel(Math.sqrt(s / x.length));
+    const r = Math.sqrt(s / x.length);
+    floor = floor === null || r < floor ? r : Math.min(floor * 1.01, r);
+    chunks.push({ t: endTime - x.length / SR / 2, rms: r });
+    while (chunks.length && chunks[0].t < endTime - 2.5) chunks.shift();
+    onLevel(r);
     if (sinceLast >= STEP && filled === WIN && !busy) { sinceLast = 0; run(ring.slice(), endTime); }
   };
   src.connect(proc);
@@ -75,11 +103,17 @@ export async function startPrecise(stream, onNotes, onLevel) {
     busy = true;
     const tStart = tEnd - WIN / SR;
     const frames = [], onsets = [];
+    const th = thresholds();
+    // Rien de plus fort que le bruit de fond dans la fenêtre : pas d'analyse.
+    if (!chunks.some((c) => c.rms >= Math.max(floor * th.ratio, 0.002))) {
+      acceptedUntil = Math.max(acceptedUntil, tEnd - EDGE);
+      busy = false; return;
+    }
     try {
       normalize(buf);
       await model.evaluateModel(buf, (f, o) => { frames.push(...f); onsets.push(...o); }, () => {});
       const notes = removeGhosts(lib.noteFramesToTime(
-        lib.outputToNotesPoly(frames, onsets, 0.5, 0.3, 5, true, MAX_HZ, MIN_HZ, true, 11)));
+        lib.outputToNotesPoly(frames, onsets, th.onset, 0.3, 5, true, MAX_HZ, MIN_HZ, true, 11)));
       const cut = tEnd - EDGE;
       const fresh = [];
       for (const n of notes) {
@@ -90,6 +124,7 @@ export async function startPrecise(stream, onNotes, onLevel) {
           if (old && end > old.end) old.end = end;
           continue;
         }
+        if (n.amplitude < th.minAmp || !isLoud(chunks, start, floor, th.ratio)) continue; // bruit
         const note = { midi: n.pitchMidi, start, end };
         fresh.push(note); recent.push(note);
       }

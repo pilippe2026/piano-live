@@ -2,7 +2,7 @@
    Le code est mis en cache à l'installation de chaque version (nom de cache = version) puis servi tout de suite
    depuis l'appareil : l'application s'ouvre vite et marche hors ligne (le micro et les fichiers MIDI n'ont pas
    besoin du réseau). Une nouvelle version = un nouveau nom de cache : penser à changer CACHE à chaque version. */
-const CACHE = 'piano-live-v0.6';
+const CACHE = 'piano-live-v0.7';
 const CODE = [
   './', './index.html', './manifest.webmanifest',
   './src/app.js', './src/yin.js', './src/midi.js', './src/piano.js', './src/precise.js',
