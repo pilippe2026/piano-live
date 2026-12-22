@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { detectPitch, freqToMidi, midiToName, midiToKey } from '../src/yin.js';
 import { parseMidi } from '../src/midi.js';
-import { keyGeometry, isBlack, FIRST, LAST } from '../src/piano.js';
+import { keyGeometry, isBlack, viewFor, FULL_VIEW, FIRST, LAST } from '../src/piano.js';
 
 // --- Détection YIN sur sinus synthétiques (La0 à Do8) ---
 const SR = 44100;
@@ -45,6 +45,15 @@ for (let m = FIRST; m <= LAST; m++) {
 assert.equal(whites, 52);
 assert.equal(blacks, 36);
 console.log('Clavier : 52 blanches + 36 noires');
+
+// --- Zoom : octaves entières, trois au minimum, jamais hors du clavier ---
+assert.deepEqual(viewFor(FIRST, LAST), FULL_VIEW);
+for (let a = FIRST; a <= LAST; a++) for (let b = a; b <= LAST; b++) {
+  const v = viewFor(a, b), g1 = keyGeometry(a, 52), g2 = keyGeometry(b, 52);
+  assert.ok(v.x0 >= 0 && v.x1 <= 52 && v.x1 - v.x0 >= 22, `vue ${a}-${b}`);
+  assert.ok(g1.x >= v.x0 - 0.31 && g2.x + g2.w <= v.x1 + 0.31, `notes visibles ${a}-${b}`);
+}
+console.log('Zoom : toutes les plages de notes restent visibles');
 
 // --- Parseur MIDI : fichier construit à la main (Do4, Mi4, Sol4 à 120 bpm, noires) ---
 const bytes = [
