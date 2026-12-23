@@ -61,49 +61,54 @@ function roundRect(ctx, x, y, w, h, r) {
   ctx.fill();
 }
 
-// Rideau de velours derrière les notes
-export function drawCurtain(ctx, width, height) {
-  ctx.fillStyle = gradient(ctx, 0, 0, 0, height, [[0, '#2b070e'], [1, '#5c1220']]);
+// Couleur d'une note selon sa place à l'écran : bleu à gauche (graves), rose à droite (aigus)
+const TONES = [[63, 208, 255], [139, 141, 255], [255, 143, 184]];
+function tone(k, width) {
+  const p = Math.max(0, Math.min(1.999, ((k.x + k.w / 2) / width) * 2));
+  const i = Math.floor(p), f = p - i;
+  return TONES[i].map((v, j) => Math.round(v + (TONES[i + 1][j] - v) * f)).join();
+}
+
+// Fond de nuit derrière les notes
+export function drawNight(ctx, width, height) {
+  ctx.fillStyle = gradient(ctx, 0, 0, 0, height, [[0, '#0d1127'], [1, '#1c2350']]);
   ctx.fillRect(0, 0, width, height);
-  for (let x = -10; x < width; x += 60) {
-    ctx.fillStyle = gradient(ctx, x, 0, x + 60, 0,
-      [[0, 'rgba(0,0,0,0)'], [0.45, 'rgba(0,0,0,.25)'], [0.6, 'rgba(255,138,138,.07)'], [1, 'rgba(0,0,0,0)']]);
-    ctx.fillRect(x, 0, 60, height);
-  }
 }
 
 // safeBottom : hauteur occupée par la barre d'accueil de l'iPhone, sous les repères.
 export function drawKeyboard(ctx, top, width, height, active, view, safeBottom = 0) {
   const keys = visibleKeys(view, width);
-  const felt = 6, y = top + felt, h = height - felt, bottom = top + height;
-  ctx.fillStyle = '#0c0708';
+  const bottom = top + height, bh = height * 0.6;
+  ctx.fillStyle = '#080a18';
   ctx.fillRect(0, top, width, height);
-  const ivory = gradient(ctx, 0, y, 0, bottom, [[0, '#b9b2a6'], [0.14, '#f1ede4'], [1, '#fffdf8']]);
-  const lit = gradient(ctx, 0, y, 0, bottom, [[0, '#ffd27a'], [1, '#fff1cf']]);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, top, width, height);
+  ctx.clip();
   ctx.textAlign = 'center';
   for (const k of keys) {
     if (k.black) continue;
-    ctx.fillStyle = active.has(k.midi) ? lit : ivory;
-    roundRect(ctx, k.x + 0.5, y, k.w - 1, h - (active.has(k.midi) ? 0 : 3), [0, 0, 4, 4]);
+    const on = active.has(k.midi), gap = Math.min(1.5, k.w * 0.05);
+    ctx.fillStyle = on ? `rgb(${tone(k, width)})` : '#434d80';
+    ctx.shadowColor = ctx.fillStyle;
+    ctx.shadowBlur = on ? 50 : 0;
+    ctx.fillRect(k.x + gap, top, k.w - 2 * gap, height);
+    ctx.shadowBlur = 0;
     if (k.midi % 12 === 0) { // repère sur chaque do
-      ctx.fillStyle = '#6b5838';
+      ctx.fillStyle = on ? '#10142c' : '#d5dcfa';
       ctx.font = `600 ${Math.min(12, k.w * 0.5)}px system-ui, sans-serif`;
       ctx.fillText(`Do${k.midi / 12 - 1}`, k.x + k.w / 2, bottom - 12 - safeBottom);
     }
   }
-  const bh = h * 0.62;
   for (const k of keys) {
     if (!k.black) continue;
-    const on = active.has(k.midi);
-    ctx.fillStyle = 'rgba(0,0,0,.4)';
-    roundRect(ctx, k.x + k.w * 0.1, y, k.w, bh + 4, [0, 0, 3, 3]);
-    ctx.fillStyle = gradient(ctx, k.x, 0, k.x + k.w, 0, on
-      ? [[0, '#c98d35'], [0.4, '#ffdf97'], [1, '#b87f2c']]
-      : [[0, '#050505'], [0.4, '#4a4446'], [1, '#0a0809']]);
-    roundRect(ctx, k.x, y, k.w, bh, [0, 0, 3, 3]);
+    const r = Math.min(5, k.w / 4), edge = Math.min(2, k.w * 0.1);
+    ctx.fillStyle = '#080a18';
+    roundRect(ctx, k.x - edge, top, k.w + 2 * edge, bh + edge * 1.4, [0, 0, r + 1, r + 1]);
+    ctx.fillStyle = active.has(k.midi) ? `rgb(${tone(k, width)})` : '#141935';
+    roundRect(ctx, k.x, top, k.w, bh, [0, 0, r, r]);
   }
-  ctx.fillStyle = '#a01830'; // feutre au ras des touches
-  ctx.fillRect(0, top, width, felt);
+  ctx.restore();
 }
 
 // Dessine les notes entre ceiling (bas du bandeau) et le clavier.
@@ -124,13 +129,25 @@ export function drawNotes(ctx, notes, now, ceiling, top, width, pxPerSec, mode, 
     const k = keys.get(n.midi);
     if (!k) continue;
     const on = n.start <= now && now < end;
-    const gap = Math.min(2, k.w * 0.1);
-    ctx.fillStyle = gradient(ctx, k.x, 0, k.x + k.w, 0,
-      [[0, '#a87430'], [0.35, on ? '#fff0c4' : '#f0cd8a'], [1, '#b98238']]);
-    ctx.shadowColor = '#ffbf5e';
-    ctx.shadowBlur = on ? 40 : 0;
-    // 2 px de jour entre deux notes répétées
-    roundRect(ctx, k.x + gap, yTop, k.w - 2 * gap, Math.max(4, yBot - yTop - 2), 3);
+    const gap = Math.min(4, k.w * 0.12), w = k.w - 2 * gap;
+    const h = Math.max(6, yBot - yTop - 3); // 3 px de jour entre deux notes répétées
+    const c = tone(k, width);
+    if (on) { // la note jouée éclaire le fond au-dessus de sa touche
+      const x = k.x + k.w / 2, halo = ctx.createRadialGradient(x, top, 0, x, top, 150);
+      halo.addColorStop(0, `rgba(${c},.42)`);
+      halo.addColorStop(1, `rgba(${c},0)`);
+      ctx.fillStyle = halo;
+      ctx.fillRect(x - 150, top - 150, 300, 150);
+    }
+    ctx.fillStyle = gradient(ctx, 0, yTop, 0, yTop + h,
+      [[0, `rgba(${c},.55)`], [1, on ? '#fff' : `rgb(${c})`]]);
+    ctx.shadowColor = `rgb(${c})`;
+    ctx.shadowBlur = on ? 50 : 0; // réservé aux notes jouées : coûteux sur téléphone
+    roundRect(ctx, k.x + gap, yTop, w, h, Math.min(w / 2, 8));
+    ctx.shadowBlur = 0;
   }
+  // Les notes se fondent dans la nuit sous les commandes
+  ctx.fillStyle = gradient(ctx, 0, ceiling, 0, ceiling + 56, [[0, 'rgb(15,19,44)'], [1, 'rgba(15,19,44,0)']]);
+  ctx.fillRect(0, ceiling, width, 56);
   ctx.restore();
 }
