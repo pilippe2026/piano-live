@@ -1,7 +1,7 @@
 import { detectPitch, spectralPitch, rms, freqToMidi, midiToName, midiToKey } from './yin.js';
 import { parseMidi } from './midi.js';
 import { startPrecise, getSensitivity, setSensitivity } from './precise.js';
-import { drawCurtain, drawKeyboard, drawNotes, viewFor, FULL_VIEW, FIRST, LAST } from './piano.js';
+import { drawNight, drawKeyboard, drawNotes, viewFor, FULL_VIEW, FIRST, LAST } from './piano.js';
 
 const canvas = document.getElementById('c');
 const ctx = canvas.getContext('2d');
@@ -35,8 +35,11 @@ let stopPrecise = null, micLevel = 0;
 const sens = document.getElementById('sens');
 let sensShownUntil = 0;
 sens.value = getSensitivity();
+const fillSens = () => sens.style.setProperty('--p', `${sens.value * 100}%`);
+fillSens();
 sens.addEventListener('input', () => {
   setSensitivity(Number(sens.value));
+  fillSens();
   sensShownUntil = performance.now() / 1000 + 1.5;
   setText(info, `Sensibilité ${Math.round(sens.value * 100)} %`);
 });
@@ -289,17 +292,17 @@ function moveView() {
 }
 
 // ---------- Dessin ----------
-const curtain = document.createElement('canvas');
+const backdrop = document.createElement('canvas');
 let W = 0, H = 0, safeBottom = 0, dirty = true;
 
 function resize() {
   const dpr = window.devicePixelRatio || 1;
   W = stage.clientWidth; H = stage.clientHeight;
-  for (const cv of [canvas, curtain]) { cv.width = W * dpr; cv.height = H * dpr; }
+  for (const cv of [canvas, backdrop]) { cv.width = W * dpr; cv.height = H * dpr; }
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const cc = curtain.getContext('2d');
+  const cc = backdrop.getContext('2d');
   cc.setTransform(dpr, 0, 0, dpr, 0, 0);
-  drawCurtain(cc, W, H - keyboardHeight());
+  drawNight(cc, W, H - keyboardHeight());
   safeBottom = parseFloat(getComputedStyle(home).scrollPaddingBottom) || 0;
   dirty = true;
 }
@@ -324,7 +327,7 @@ function frame() {
   const top = H - kbH;
   const ceiling = topBar.offsetHeight;
   const nowSec = performance.now() / 1000;
-  ctx.drawImage(curtain, 0, 0, W, H);
+  ctx.drawImage(backdrop, 0, 0, W, H);
 
   const active = new Set();
   if (mode === 'live') {
