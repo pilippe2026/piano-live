@@ -119,3 +119,10 @@ console.log('Tous les tests passent.');
   assert.ok(!isLoud([{ t: 1, rms: 0.004 }], 1, 0.002, mid.ratio)); // bruit à peine au-dessus du fond
   console.log('Bruit : seuils et filtre OK');
 }
+
+// Extrêmes du clavier
+{
+  const { isExtreme } = await import('../src/precise.js');
+  assert.ok(isExtreme(30) && isExtreme(90) && !isExtreme(36) && !isExtreme(60) && !isExtreme(84));
+  console.log('Extrêmes du clavier OK');
+}

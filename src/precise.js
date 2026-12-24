@@ -24,6 +24,9 @@ export function thresholds(s = sens) {
   return { ratio: 8 * Math.pow(0.25, s), minAmp: 0.45 - 0.25 * s, onset: 0.65 - 0.3 * s };
 }
 
+// Notes sous Do2 (MIDI 36) ou au-dessus de Do6 (MIDI 84).
+export function isExtreme(midi) { return midi < 36 || midi > 84; }
+
 // Une note est gardée si le son, au moment où elle commence, dépasse nettement
 // le bruit de fond. chunks : [{ t, rms }] du plus ancien au plus récent.
 export function isLoud(chunks, start, floor, ratio) {
@@ -96,7 +99,11 @@ export async function startPrecise(stream, onNotes, onLevel) {
     onLevel(r);
     if (sinceLast >= STEP && filled === WIN && !busy) { sinceLast = 0; run(ring.slice(), endTime); }
   };
-  src.connect(proc);
+  // Le micro de l'iPhone capte mal l'extrême grave et l'extrême aigu : on les
+  // remonte un peu avant l'analyse (+9 dB sous 130 Hz, +6 dB au-dessus de 1 kHz).
+  const low = new BiquadFilterNode(ctx, { type: 'lowshelf', frequency: 130, gain: 9 });
+  const high = new BiquadFilterNode(ctx, { type: 'highshelf', frequency: 1000, gain: 6 });
+  src.connect(low).connect(high).connect(proc);
   proc.connect(ctx.destination); // nécessaire pour que Safari appelle onaudioprocess
 
   async function run(buf, tEnd) {
@@ -112,8 +119,14 @@ export async function startPrecise(stream, onNotes, onLevel) {
     try {
       normalize(buf);
       await model.evaluateModel(buf, (f, o) => { frames.push(...f); onsets.push(...o); }, () => {});
-      const notes = removeGhosts(lib.noteFramesToTime(
-        lib.outputToNotesPoly(frames, onsets, th.onset, 0.3, 5, true, MAX_HZ, MIN_HZ, true, 11)));
+      const poly = (onset, frame) => lib.noteFramesToTime(
+        lib.outputToNotesPoly(frames, onsets, onset, frame, 5, true, MAX_HZ, MIN_HZ, true, 11));
+      // Extrêmes du clavier (sous Do2, au-dessus de Do6) : l'IA y est moins sûre,
+      // on refait le tri avec des seuils plus bas et on ne garde que ces notes-là.
+      const main = poly(th.onset, 0.3);
+      const extra = poly(th.onset * 0.6, 0.2).filter((n) => isExtreme(n.pitchMidi) &&
+        !main.some((m) => m.pitchMidi === n.pitchMidi && Math.abs(m.startTimeSeconds - n.startTimeSeconds) < 0.1));
+      const notes = removeGhosts(main.concat(extra));
       const cut = tEnd - EDGE;
       const fresh = [];
       for (const n of notes) {
@@ -124,7 +137,8 @@ export async function startPrecise(stream, onNotes, onLevel) {
           if (old && end > old.end) old.end = end;
           continue;
         }
-        if (n.amplitude < th.minAmp || !isLoud(chunks, start, floor, th.ratio)) continue; // bruit
+        const ex = isExtreme(n.pitchMidi) ? 0.5 : 1; // seuils moitié moindres aux extrêmes
+        if (n.amplitude < th.minAmp * ex || !isLoud(chunks, start, floor, th.ratio * ex)) continue; // bruit
         const note = { midi: n.pitchMidi, start, end };
         fresh.push(note); recent.push(note);
       }
