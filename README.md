@@ -8,8 +8,8 @@ Application web installable (PWA), hébergée gratuitement sur GitHub Pages, san
 | Mode | État | Principe |
 |---|---|---|
 | Micro en direct | Prototype fonctionnel | Détection monophonique YIN, notes qui montent depuis le clavier |
-| Fichier MIDI | Prototype fonctionnel | Notes qui descendent vers le clavier, lecture sonore simple |
-| Fichier audio | À faire | Transcription polyphonique (Basic Pitch), éventuellement séparation des instruments (Demucs) |
+| Morceau MIDI | Fonctionnel | Notes et accords à jouer, pause, retour de 5 s, vitesse 100 / 75 / 50 % |
+| Morceau audio (MP3, M4A, WAV) | Fonctionnel | Le fichier est transcrit sur l'appareil (Basic Pitch), puis joué comme un MIDI, avec le son d'origine ou un son de piano |
 
 ## Mettre en ligne (GitHub Pages)
 
@@ -43,6 +43,7 @@ Ils tournent aussi à chaque envoi sur GitHub (onglet « Actions »).
 - `index.html`, `manifest.webmanifest`, `sw.js` : page, installation et mode hors ligne
 - `src/yin.js` : détection de hauteur, conversion fréquence / note / touche
 - `src/midi.js` : lecteur de fichiers MIDI
+- `src/transcribe.js` : fichier audio vers notes, puis reconnaissance des accords
 - `src/piano.js` : géométrie et dessin du clavier et des notes
 - `src/app.js` : micro, lecture, boucle d'affichage
 
@@ -58,5 +59,5 @@ Changer le nom du cache dans `sw.js` (`CACHE`), sinon les appareils gardent l'an
 
 ## Pistes
 
-1. Mode audio : Basic Pitch en JavaScript (TensorFlow.js).
-2. Affichage des noms de notes sur les touches, mode apprentissage avec score.
+1. Séparer les instruments (Demucs) avant la transcription des morceaux avec voix et batterie.
+2. Mode apprentissage qui attend la bonne note, avec score.

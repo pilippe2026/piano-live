@@ -1,6 +1,7 @@
 import { detectPitch, spectralPitch, rms, freqToMidi, midiToName, midiToKey } from './yin.js';
 import { parseMidi } from './midi.js';
 import { startPrecise, getSensitivity, setSensitivity } from './precise.js';
+import { decodeAudio, transcribe, findChords, MAX_MIN } from './transcribe.js';
 import { drawNight, drawKeyboard, drawNotes, viewFor, FULL_VIEW, FIRST, LAST } from './piano.js';
 
 const canvas = document.getElementById('c');
@@ -8,8 +9,9 @@ const ctx = canvas.getContext('2d');
 const $ = (id) => document.getElementById(id);
 const stage = $('stage'), home = $('home'), topBar = $('top'), msg = $('msg');
 const micBtn = $('mic'), playBtn = $('play'), zoomBtn = $('zoom'), seek = $('seek');
-const midiInput = $('midi');
-const noteLabel = $('note'), info = $('info'), level = $('level');
+const fileInput = $('file'), work = $('work'), workText = $('worktext'), workBar = $('workbar');
+const tools = $('tools'), rateBtn = $('rate'), soundBtn = $('sound');
+const noteLabel = $('note'), nextLabel = $('next'), info = $('info'), level = $('level');
 
 const PX_PER_SEC = 140;      // vitesse de défilement
 const SILENCE_RMS = 0.003;   // en dessous : pas de note (micro iPhone assez faible)
@@ -137,21 +139,59 @@ function processMic(nowSec) {
     : `Écoute ${'▮'.repeat(bars)}${'▯'.repeat(5 - bars)}`;
 }
 
-// ---------- Mode lecture MIDI ----------
+// ---------- Mode morceau (fichier audio ou MIDI) ----------
 const LEAD_IN = -2;          // 2 s d'avance avant la première note
-let midiNotes = [], playStart = 0, playing = false, pausedAt = 0, duration = 0;
+const LOOKAHEAD = 1.5;       // le son du piano est programmé 1,5 s à l'avance
+const RATES = [1, 0.75, 0.5];
+let songNotes = [], chords = [], playStart = 0, playing = false, pausedAt = 0, duration = 0;
+let rate = 1;                // vitesse de lecture
+let original = null;         // <audio> du fichier d'origine (null pour un MIDI)
+let useOriginal = false;     // son entendu : l'original ou le piano
+let nextNote = 0;            // première note pas encore programmée
 
-midiInput.addEventListener('change', async () => {
-  const file = midiInput.files[0];
+fileInput.addEventListener('change', async () => {
+  const file = fileInput.files[0];
+  fileInput.value = ''; // permet de rouvrir le même fichier
   if (!file) return;
   stopAll();
   const mine = session;
-  let notes = [];
-  try { notes = parseMidi(await file.arrayBuffer()); } catch (e) { console.error(e); }
-  midiInput.value = ''; // permet de rouvrir le même fichier
-  if (mine !== session) return;
-  if (!notes.length) { showMessage('Aucune note trouvée. Choisissez un fichier .mid ou .midi.'); return; }
-  midiNotes = notes;
+  const cancelled = () => mine !== session;
+  try {
+    const data = await file.arrayBuffer();
+    if (cancelled()) return;
+    const isMidi = String.fromCharCode(...new Uint8Array(data, 0, Math.min(4, data.byteLength))) === 'MThd';
+    const notes = isMidi ? parseMidi(data) : await analyse(data, cancelled);
+    if (cancelled()) return;
+    if (!notes.length) { stopAll(); showMessage('Aucune note trouvée dans ce fichier.'); return; }
+    openSong(notes, file, isMidi);
+  } catch (e) {
+    if (cancelled()) return;
+    console.error(e);
+    stopAll();
+    showMessage(e.userMessage || (e.name === 'EncodingError'
+      ? 'Ce fichier n’est pas lisible. Choisissez un fichier MP3, M4A, WAV ou MIDI.'
+      : 'Le morceau n’a pas pu être analysé. Vérifiez votre connexion, puis réessayez.'));
+  }
+});
+
+async function analyse(data, cancelled) {
+  showWork(0);
+  const samples = await decodeAudio(data);
+  if (samples.length / 22050 > MAX_MIN * 60) {
+    throw Object.assign(new Error('trop long'), { userMessage: `Ce morceau dépasse ${MAX_MIN} minutes. Choisissez-en un plus court.` });
+  }
+  return transcribe(samples, showWork, cancelled);
+}
+
+function showWork(p) {
+  work.hidden = false;
+  micBtn.hidden = $('open').hidden = true;
+  setText(workText, `Recherche des notes… ${Math.round(p * 100)} %`);
+  workBar.value = p;
+}
+
+function openSong(notes, file, isMidi) {
+  songNotes = notes;
   duration = 0;
   range = { min: LAST, max: FIRST };
   for (const n of notes) {
@@ -159,33 +199,63 @@ midiInput.addEventListener('change', async () => {
     range.min = Math.min(range.min, n.midi);
     range.max = Math.max(range.max, n.midi);
   }
+  chords = findChords(notes, duration);
+  if (!isMidi) {
+    original = new Audio(URL.createObjectURL(file));
+    original.preload = 'auto';
+    original.preservesPitch = original.webkitPreservesPitch = true; // ralentir sans changer la hauteur
+  }
+  useOriginal = !isMidi;
+  soundBtn.hidden = isMidi;
+  setSoundLabel();
+  setRate(1);
   pausedAt = LEAD_IN;
   seek.max = duration;
   showPlayer('play');
-  info.textContent = file.name.replace(/\.midi?$/i, '');
-});
+  info.textContent = file.name.replace(/\.[^.]+$/, '');
+}
 
-function scheduleSound(fromSec) {
-  audioCtx = audioCtx || new AudioContext();
-  const t0 = audioCtx.currentTime;
-  for (const n of midiNotes) {
-    if (n.end <= fromSec) continue;
-    const start = Math.max(n.start, fromSec);
+// Position dans le morceau (s). Avec le son d'origine, c'est lui qui donne l'heure.
+function songTime() {
+  if (!playing) return pausedAt;
+  const now = performance.now() / 1000;
+  let t = (now - playStart) * rate;
+  if (useOriginal && t >= 0 && !original.ended) {
+    if (original.paused) startOriginal(t);
+    const gap = original.currentTime - t;
+    if (Math.abs(gap) > 0.06) { t += gap; playStart = now - t / rate; }
+  }
+  return t;
+}
+
+function startOriginal(t) {
+  if (t >= original.duration) return;
+  original.play().catch((e) => { if (e.name !== 'AbortError') { console.error(e); pause(); } });
+}
+
+// Programme le son des notes à venir (son « piano »)
+function scheduleSound(t) {
+  const until = t + LOOKAHEAD * rate;
+  for (; nextNote < songNotes.length && songNotes[nextNote].start < until; nextNote++) {
+    const n = songNotes[nextNote];
+    if (n.end <= t) continue;
     const osc = audioCtx.createOscillator();
     const gain = audioCtx.createGain();
     osc.type = 'triangle';
     osc.frequency.value = 440 * Math.pow(2, (n.midi - 69) / 12);
-    const a = t0 + (start - fromSec), b = t0 + (n.end - fromSec);
+    const a = audioCtx.currentTime + Math.max(0, n.start - t) / rate;
+    const b = Math.max(a + 0.02, audioCtx.currentTime + (n.end - t) / rate);
     gain.gain.setValueAtTime(0.0001, a);
     gain.gain.exponentialRampToValueAtTime(0.15, a + 0.01);
     gain.gain.exponentialRampToValueAtTime(0.0001, b + 0.15);
     osc.connect(gain).connect(audioCtx.destination);
     osc.start(a);
     osc.stop(b + 0.2);
-    scheduled.push(osc);
+    osc.onended = () => scheduled.delete(osc);
+    scheduled.add(osc);
   }
 }
-let scheduled = [];
+const scheduled = new Set();
 
 function setPlayIcon() {
   playBtn.setAttribute('aria-label', playing ? 'Pause' : 'Lecture');
@@ -193,18 +263,39 @@ function setPlayIcon() {
 }
 
 function play() {
-  playStart = performance.now() / 1000 - pausedAt;
+  playStart = performance.now() / 1000 - pausedAt / rate;
   playing = true;
-  scheduleSound(pausedAt);
+  if (useOriginal) {
+    original.playbackRate = rate;
+    original.currentTime = Math.max(0, pausedAt);
+    // Safari n'autorise le son que pendant un appui : on lance, puis on attend la fin de l'avance.
+    startOriginal(Math.max(0, pausedAt));
+    if (pausedAt < 0) original.pause();
+  } else {
+    audioCtx = audioCtx || new AudioContext();
+    audioCtx.resume();
+    nextNote = 0;
+    scheduleSound(pausedAt);
+  }
   setPlayIcon();
 }
 
 function pause() {
-  if (playing) pausedAt = performance.now() / 1000 - playStart;
+  if (playing) pausedAt = songTime();
   playing = false;
+  original?.pause();
   scheduled.forEach((o) => { try { o.stop(); } catch (_) {} });
-  scheduled = [];
+  scheduled.clear();
   setPlayIcon();
+  dirty = true;
+}
+
+// Applique un changement (position, vitesse, son) sans interrompre la lecture
+function change(apply) {
+  const was = playing;
+  if (was) pause();
+  apply();
+  if (was) play();
   dirty = true;
 }
 
@@ -212,6 +303,20 @@ playBtn.addEventListener('click', () => {
   if (mode !== 'play') return;
   if (playing) pause(); else play();
 });
+$('rewind').addEventListener('click', () => change(() => { pausedAt = Math.max(LEAD_IN, pausedAt - 5); }));
+
+function setRate(r) {
+  rate = r;
+  rateBtn.textContent = `${r * 100} %`;
+  rateBtn.setAttribute('aria-label', `Vitesse ${r * 100} %`);
+}
+rateBtn.addEventListener('click', () => change(() => setRate(RATES[(RATES.indexOf(rate) + 1) % RATES.length])));
+
+function setSoundLabel() {
+  soundBtn.textContent = useOriginal ? 'Original' : 'Piano';
+  soundBtn.setAttribute('aria-label', `Son entendu : ${useOriginal ? 'original' : 'piano'}`);
+}
+soundBtn.addEventListener('click', () => change(() => { useOriginal = !useOriginal; setSoundLabel(); }));
 
 // Déplacement dans le morceau : silence pendant le geste, reprise au relâchement
 let resumeAfterSeek = false;
@@ -235,19 +340,37 @@ function showPlayer(newMode) {
   home.hidden = true;
   topBar.hidden = false;
   level.hidden = sens.hidden = mode !== 'live';
-  seek.hidden = playBtn.hidden = mode !== 'play';
+  seek.hidden = tools.hidden = mode !== 'play';
   level.firstElementChild.style.transform = 'scaleX(0)';
-  noteLabel.textContent = '';
+  noteLabel.textContent = nextLabel.textContent = '';
   setPlayIcon();
+  keepAwake();
   dirty = true;
 }
+
+// L'écran reste allumé : les mains sont sur le piano, pas sur le téléphone.
+let wake = null;
+async function keepAwake() {
+  if (mode === 'idle' || document.hidden || !navigator.wakeLock) return;
+  try {
+    const lock = await navigator.wakeLock.request('screen');
+    if (mode === 'idle') { lock.release(); return; }
+    wake?.release();
+    wake = lock;
+  } catch (_) {}
+}
+document.addEventListener('visibilitychange', keepAwake);
 
 function stopAll() {
   session++;
   if (stopPrecise) { stopPrecise(); stopPrecise = null; }
   if (micStream) micStream.getTracks().forEach((t) => t.stop());
   if (audioCtx) { audioCtx.close(); audioCtx = null; }
-  scheduled = [];
+  if (original) { original.pause(); URL.revokeObjectURL(original.src); original = null; }
+  scheduled.clear();
+  wake?.release(); wake = null;
+  work.hidden = true;
+  micBtn.hidden = $('open').hidden = false;
   micStream = null; analyser = null; playing = false; resumeAfterSeek = false;
   mode = 'idle';
   home.hidden = false;
@@ -265,7 +388,8 @@ micBtn.addEventListener('click', () => {
       : 'L’écoute n’a pas pu démarrer. Vérifiez votre connexion, puis réessayez.');
   });
 });
-$('open').addEventListener('click', () => midiInput.click());
+$('open').addEventListener('click', () => fileInput.click());
+$('cancel').addEventListener('click', stopAll);
 $('back').addEventListener('click', stopAll);
 
 // ---------- Cadrage du clavier ----------
@@ -318,6 +442,15 @@ function showActive(active, nowSec) {
 }
 let lastActiveAt = 0;
 
+// Accord en cours et accord suivant
+function showChord(t) {
+  const i = chords.findIndex((c) => c.end > t);
+  const now = i >= 0 && chords[i].start <= t ? chords[i] : null;
+  const next = i >= 0 ? chords[now ? i + 1 : i] : null;
+  setText(noteLabel, now ? now.name : '');
+  setText(nextLabel, next ? `puis ${next.name}` : '');
+}
+
 function frame() {
   requestAnimationFrame(frame);
   const moving = moveView();
@@ -341,14 +474,17 @@ function frame() {
     }
     drawNotes(ctx, liveNotes, t, ceiling, top, W, PX_PER_SEC, 'live', view);
   } else if (mode === 'play') {
-    let t = playing ? nowSec - playStart : pausedAt;
-    if (playing && t > duration + 1) { pause(); t = pausedAt = LEAD_IN; lastActiveAt = 0; } // fin : retour au début
-    for (const n of midiNotes) if (n.start <= t && t < n.end) active.add(n.midi);
-    drawNotes(ctx, midiNotes, t, ceiling, top, W, PX_PER_SEC, 'play', view);
+    let t = songTime();
+    if (playing && t > duration + 1) { pause(); t = pausedAt = LEAD_IN; } // fin : retour au début
+    if (playing && !useOriginal) scheduleSound(t);
+    for (const n of songNotes) if (n.start <= t && t < n.end) active.add(n.midi);
+    drawNotes(ctx, songNotes, t, ceiling, top, W, PX_PER_SEC, 'play', view);
+    showChord(t);
+    if (active.size) setText(info, [...active].sort((x, y) => x - y).map(midiToName).join(' ')); // sinon : dernières notes ou titre
     if (!resumeAfterSeek) seek.value = Math.max(0, t);
     seek.style.setProperty('--p', `${(Math.max(0, t) / duration) * 100}%`);
   }
-  if (mode !== 'idle') showActive(active, nowSec);
+  if (mode === 'live') showActive(active, nowSec);
   drawKeyboard(ctx, top, W, kbH, active, view, safeBottom);
 }
 

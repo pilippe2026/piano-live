@@ -126,3 +126,21 @@ console.log('Tous les tests passent.');
   assert.ok(isExtreme(30) && isExtreme(90) && !isExtreme(36) && !isExtreme(60) && !isExtreme(84));
   console.log('Extrêmes du clavier OK');
 }
+
+// Morceau : échos, doublons et accords
+{
+  const { dropEchoes, tidy, findChords } = await import('../src/transcribe.js');
+  const e = (pitchMidi, amplitude) => ({ pitchMidi, amplitude, startTimeSeconds: 1 });
+  assert.deepEqual(dropEchoes([e(60, 0.9), e(72, 0.2), e(84, 0.6)]).map((n) => n.pitchMidi), [60, 84]);
+  const t = tidy([{ midi: 60, start: 1, end: 2 }, { midi: 60, start: 0, end: 1.5 }, { midi: 60, start: 1.03, end: 2.2 }]);
+  assert.deepEqual(t.map((n) => [n.start, n.end]), [[0, 1], [1, 2.2]]);
+  const chord = (pcs, start) => pcs.map((midi) => ({ midi, start, end: start + 1.9, velocity: 80 }));
+  const song = [...chord([48, 60, 64, 67], 0), ...chord([43, 59, 62, 67], 2), ...chord([45, 60, 64, 69], 4)];
+  const found = findChords(song, 6);
+  assert.deepEqual(found.map((c) => c.name), ['Do', 'Sol', 'La m']);
+  assert.ok(Math.abs(found[1].start - 2) <= 0.5 && Math.abs(found[2].start - 4) <= 0.5);
+  const arpeggio = [48, 52, 55, 60, 48, 52, 55, 60].map((midi, i) => ({ midi, start: i * 0.25, end: i * 0.25 + 0.25 }));
+  assert.deepEqual(findChords(arpeggio, 2).map((c) => c.name), ['Do']);
+  assert.deepEqual(findChords([{ midi: 60, start: 0, end: 2 }], 2), []); // une note seule n'est pas un accord
+  console.log('Morceau : échos, doublons et accords OK');
+}

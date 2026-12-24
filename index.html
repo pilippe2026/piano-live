@@ -32,7 +32,11 @@
   #top button { flex: none; height: 44px; min-width: 44px; border-radius: 22px; background: #262b45;
                 display: grid; place-items: center; }
   #top svg { width: 20px; height: 20px; fill: currentColor; }
-  #zoom { padding: 0 14px; font-size: 14px; }
+  #zoom, #rate, #sound { padding: 0 14px; font-size: 14px; }
+  #rate { min-width: 68px; } #sound { min-width: 82px; }
+  #tools { display: flex; gap: 8px; }
+  #next { flex: none; font-size: 14px; color: #c9d1f5; white-space: nowrap; }
+  #next:empty { display: none; }
   #note { flex: 1 1 0; min-width: 0; height: 48px; font: 500 38px/48px 'Outfit', sans-serif; color: var(--ink);
           white-space: nowrap; overflow: hidden; }
   #mid { flex: 1 1 0; min-width: 0; font-size: 14px;
@@ -60,13 +64,21 @@
   #mic svg { display: block; width: 92px; height: 92px; padding: 26px; margin: 0 auto 12px; border-radius: 50%;
              background: linear-gradient(135deg, #3fd0ff, #8b8dff 50%, #ff8fb8); fill: #10142c; box-shadow: 0 0 50px #7f9bff80; }
   #open { min-height: 44px; border-radius: 22px; font-size: 16px; color: #c9d1f5; }
+  #kinds { margin: -8px 0 0; font-size: 13px; color: #a9b2dc; }
+  #open[hidden] + #kinds { display: none; }
+  #work { width: min(300px, 80vw); display: grid; gap: 14px; justify-items: center; }
+  #worktext { margin: 0; font-size: 17px; }
+  #workbar { width: 100%; height: 6px; accent-color: var(--accent); }
+  #cancel { min-height: 44px; border-radius: 22px; color: #c9d1f5; }
   #msg { margin: 0; max-width: 44ch; font-size: 15px; line-height: 1.4; }
 
   @media (orientation: portrait) {
     #top { flex-wrap: wrap; }
     #mid { order: 5; flex-basis: 100%; }
+    #tools { order: 6; flex-basis: 100%; justify-content: center; }
     #home { bottom: 22%; }
     #home { gap: 28px; }
+    #kinds { margin-top: -26px; }
   }
 </style>
 </head>
@@ -76,14 +88,21 @@
 <main id="home">
   <h1>Piano Live</h1>
   <button id="mic"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 1a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3zM4 9v1a6 6 0 0 0 5 5.9V19h2v-3.1A6 6 0 0 0 16 10V9h-2v1a4 4 0 0 1-8 0V9z"/></svg>Écouter mon piano</button>
-  <button id="open">Ouvrir un fichier MIDI</button>
+  <button id="open">Apprendre un morceau</button>
+  <p id="kinds">Fichier MP3, M4A, WAV ou MIDI</p>
+  <div id="work" hidden>
+    <p id="worktext"></p>
+    <progress id="workbar" max="1" value="0" aria-label="Analyse du morceau"></progress>
+    <button id="cancel">Annuler</button>
+  </div>
   <p id="msg" role="alert" hidden></p>
-  <input id="midi" type="file" accept=".mid,.midi" hidden>
+  <input id="file" type="file" accept="audio/*,.mp3,.m4a,.aac,.wav,.mid,.midi" hidden>
 </main>
 
 <header id="top" hidden>
   <button id="back" aria-label="Accueil"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M13 3 6 10l7 7 1.6-1.6L9.2 10l5.4-5.4z"/></svg></button>
   <div id="note"></div>
+  <div id="next"></div>
   <div id="mid">
     <div id="info"></div>
     <div id="level"><i></i></div>
@@ -91,7 +110,12 @@
     <input id="seek" type="range" min="0" max="1" step="0.01" value="0" aria-label="Avancement du morceau">
   </div>
   <button id="zoom"></button>
-  <button id="play" aria-label="Lecture"><svg viewBox="0 0 20 20" aria-hidden="true"><path/></svg></button>
+  <div id="tools">
+    <button id="rewind" aria-label="Revenir 5 secondes en arrière"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4V.8L4.8 5 10 9.2V6a5.5 5.5 0 1 1-5.5 5.5h-2A7.5 7.5 0 1 0 10 4z"/></svg></button>
+    <button id="play" aria-label="Lecture"><svg viewBox="0 0 20 20" aria-hidden="true"><path/></svg></button>
+    <button id="rate"></button>
+    <button id="sound"></button>
+  </div>
 </header>
 
 <script type="module" src="src/app.js"></script>

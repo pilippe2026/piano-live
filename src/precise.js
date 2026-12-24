@@ -35,6 +35,7 @@ export function isLoud(chunks, start, floor, ratio) {
 }
 
 let lib = null, model = null;
+export const getLib = () => lib; // disponible après loadModel()
 
 // Monte le volume des sons faibles (micro iPhone) : crête ramenée à 0,9,
 // gain limité à x8 pour ne pas amplifier le simple bruit de la pièce.
