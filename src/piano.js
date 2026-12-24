@@ -1,5 +1,7 @@
 // Géométrie et dessin du clavier 88 touches (MIDI 21 = La0 à MIDI 108 = Do8).
 
+import { midiToName } from './yin.js';
+
 export const FIRST = 21;
 export const LAST = 108;
 
@@ -145,6 +147,17 @@ export function drawNotes(ctx, notes, now, ceiling, top, width, pxPerSec, mode, 
     ctx.shadowBlur = on ? 50 : 0; // réservé aux notes jouées : coûteux sur téléphone
     roundRect(ctx, k.x + gap, yTop, w, h, Math.min(w / 2, 8));
     ctx.shadowBlur = 0;
+    // Nom de la note à jouer, en bas de sa barre, quand la place suffit
+    const label = mode === 'play' && midiToName(n.midi).replace(/-?\d+$/, '');
+    if (label && h >= 16) {
+      const size = Math.min(13, (w - 2) / (label.length * 0.62));
+      if (size >= 8) {
+        ctx.fillStyle = '#10142c';
+        ctx.font = `600 ${size}px system-ui, sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.fillText(label, k.x + k.w / 2, yTop + h - 5);
+      }
+    }
   }
   // Les notes se fondent dans la nuit sous les commandes
   ctx.fillStyle = gradient(ctx, 0, ceiling, 0, ceiling + 56, [[0, 'rgb(15,19,44)'], [1, 'rgba(15,19,44,0)']]);
