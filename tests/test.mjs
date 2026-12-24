@@ -144,3 +144,41 @@ console.log('Tous les tests passent.');
   assert.deepEqual(findChords([{ midi: 60, start: 0, end: 2 }], 2), []); // une note seule n'est pas un accord
   console.log('Morceau : échos, doublons et accords OK');
 }
+
+// Apprentissage (NMF) : un accord est retrouvé grâce aux timbres appris
+{
+  const L = await import('../src/learn.js');
+  const SRx = 48000, F = 8192, map = L.makeBandMap(SRx, F);
+  const spec = (midi, amp = 1, seed = 0) => {
+    const mag = new Float32Array(F / 2), f = 440 * 2 ** ((midi - 69) / 12);
+    [1, 0.7, 0.5, 0.35, 0.25, 0.15].forEach((a, h) => {
+      const b = Math.round((f * (h + 1) * Math.sqrt(1 + 0.0004 * (h + 1) ** 2)) / (SRx / F));
+      if (b < mag.length) mag[b] += a * amp * (1 + 0.05 * Math.sin(seed + h));
+    });
+    return L.toBands(mag, map, new Float32Array(L.NB));
+  };
+  const LEARN_EVERY = 1; // toutes les touches apprises (le cas normal)
+  const templates = [], refs = [];
+  for (let k = 0; k < L.KEYS; k++) {
+    const v = spec(L.FIRST + k);
+    templates.push(k % LEARN_EVERY === 0 ? L.unit(v) : null); refs.push(L.sum(v));
+  }
+  const { W, R } = L.fillMissing(templates, refs);
+  W.push(L.unit(new Float32Array(L.NB).fill(1)));               // bruit
+  let ok = 0, tries = 0;
+  for (const chord of [[48, 52, 55], [60, 64, 67], [72, 76, 79], [36, 43], [84, 88, 91]]) {
+    const v = new Float32Array(L.NB);
+    chord.forEach((m, i) => spec(m, 0.6, i + 1).forEach((x, j) => (v[j] += x)));
+    const h = L.solve(v, W, new Float32Array(W.length).fill(0.01), 40);
+    const top = [...h.slice(0, L.KEYS)].map((x, k) => [x / R[k], L.FIRST + k]).sort((a, b) => b[0] - a[0])
+      .slice(0, chord.length).map((x) => x[1]).sort((a, b) => a - b);
+    tries++; if (top.join() === chord.join()) ok++; else console.log("raté", chord.join(), "->", top.join());
+  }
+  assert.ok(ok >= 4, `accords retrouvés : ${ok}/${tries}`);
+  // suivi : la touche s'allume puis s'éteint
+  const notes = [], step = L.createTracker(R, () => 0.4), h = new Float32Array(L.KEYS);
+  h[60 - L.FIRST] = R[60 - L.FIRST] * 0.8; step(h, 1, (n) => notes.push(n));
+  h[60 - L.FIRST] = 0; step(h, 1.5, () => {});
+  assert.equal(notes.length, 1); assert.equal(notes[0].midi, 60); assert.equal(notes[0].end, 1.5);
+  console.log(`Apprentissage : ${ok}/${tries} accords retrouvés, suivi OK`);
+}
