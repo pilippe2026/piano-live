@@ -119,7 +119,11 @@ export async function startPrecise(stream, onNotes, onLevel) {
     }
     try {
       normalize(buf);
-      await model.evaluateModel(buf, (f, o) => { frames.push(...f); onsets.push(...o); }, () => {});
+      const engine = globalThis._tfengine;
+      engine?.startScope(); // la bibliothèque ne libère pas la mémoire graphique : on le fait ici
+      try {
+        await model.evaluateModel(buf, (f, o) => { frames.push(...f); onsets.push(...o); }, () => {});
+      } finally { engine?.endScope(); }
       const poly = (onset, frame) => lib.noteFramesToTime(
         lib.outputToNotesPoly(frames, onsets, onset, frame, 5, true, MAX_HZ, MIN_HZ, true, 11));
       // Extrêmes du clavier (sous Do2, au-dessus de Do6) : l'IA y est moins sûre,

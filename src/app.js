@@ -1,6 +1,7 @@
 import { detectPitch, spectralPitch, rms, freqToMidi, midiToName, midiToKey } from './yin.js';
 import { parseMidi } from './midi.js';
 import { startPrecise, getSensitivity, setSensitivity } from './precise.js';
+import { hasModel, loadModel, startLearned, startLearning } from './learn.js';
 import { decodeAudio, transcribe, findChords, MAX_MIN } from './transcribe.js';
 import { drawNight, drawKeyboard, drawNotes, viewFor, FULL_VIEW, FIRST, LAST } from './piano.js';
 
@@ -34,6 +35,9 @@ let lastSoundAt = 0;
 let heldMidi = null;         // dernière note attaquée (repérée par le spectre)
 
 let stopPrecise = null, micLevel = 0;
+let learned = null;           // écoute avec le piano appris (sans retard)
+let lesson = null;            // séance d'apprentissage en cours
+let displayDelay = DISPLAY_DELAY;
 const sens = document.getElementById('sens');
 let sensShownUntil = 0;
 sens.value = getSensitivity();
@@ -59,6 +63,17 @@ async function startMic() {
   liveNotes = []; current = null; micLevel = 0;
   range = { min: 60, max: 72 };
   showPlayer('live');
+  const model = loadModel();
+  if (model) { // piano appris : reconnaissance directe, sans retard
+    learned = await startLearned(stream, model, getSensitivity,
+      (n) => { if (mine === session) liveNotes.push(n); },
+      (lvl) => { micLevel = lvl * SILENCE_RMS * 5; });
+    if (mine !== session) { learned.stop(); learned = null; return; }
+    displayDelay = 0;
+    stopPrecise = () => { learned.stop(); learned = null; };
+    return;
+  }
+  displayDelay = DISPLAY_DELAY;
   info.textContent = 'Chargement de l’IA…';
   const stop = await startPrecise(
     micStream,
@@ -71,13 +86,14 @@ async function startMic() {
 
 function processPrecise(nowSec) {
   const maxAge = innerHeight / PX_PER_SEC + 2;
-  while (liveNotes.length && nowSec - liveNotes[0].end > maxAge) liveNotes.shift();
+  while (liveNotes.length && nowSec - (liveNotes[0].end ?? Infinity) > maxAge) liveNotes.shift();
   if (!stopPrecise) return; // l'IA se charge encore
   level.firstElementChild.style.transform = `scaleX(${Math.min(1, micLevel / SILENCE_RMS / 5)})`;
   const last = liveNotes[liveNotes.length - 1];
   if (nowSec < sensShownUntil) return;
-  setText(info, last && nowSec - last.end < 2
-    ? `Touche ${midiToKey(last.midi)} sur 88` : 'Je vous écoute');
+  setText(info, last && nowSec - (last.end ?? nowSec) < 2
+    ? `Touche ${midiToKey(last.midi)} sur 88`
+    : learned ? 'Je vous écoute' : 'Je vous écoute · « Apprendre mon piano » rend l’écoute plus juste');
 }
 
 function processMic(nowSec) {
@@ -339,7 +355,9 @@ function showPlayer(newMode) {
   mode = newMode;
   home.hidden = true;
   topBar.hidden = false;
-  level.hidden = sens.hidden = mode !== 'live';
+  level.hidden = mode !== 'live' && mode !== 'learn';
+  sens.hidden = mode !== 'live';
+  for (const b of learnBtns) b.hidden = mode !== 'learn';
   seek.hidden = tools.hidden = mode !== 'play';
   level.firstElementChild.style.transform = 'scaleX(0)';
   noteLabel.textContent = nextLabel.textContent = '';
@@ -364,6 +382,7 @@ document.addEventListener('visibilitychange', keepAwake);
 function stopAll() {
   session++;
   if (stopPrecise) { stopPrecise(); stopPrecise = null; }
+  if (lesson) { lesson.stop(); lesson = null; }
   if (micStream) micStream.getTracks().forEach((t) => t.stop());
   if (audioCtx) { audioCtx.close(); audioCtx = null; }
   if (original) { original.pause(); URL.revokeObjectURL(original.src); original = null; }
@@ -390,6 +409,48 @@ micBtn.addEventListener('click', () => {
 });
 $('open').addEventListener('click', () => fileInput.click());
 $('cancel').addEventListener('click', stopAll);
+
+// ---------- Apprentissage du piano ----------
+const learnBtn = $('learn');
+const learnBtns = [$('lprev'), $('lskip'), $('ldone')];
+let target = 60;
+const setLearnLabel = () => { learnBtn.lastChild.textContent = hasModel() ? 'Réapprendre mon piano' : 'Apprendre mon piano'; };
+setLearnLabel();
+
+async function startLesson() {
+  stopAll();
+  const mine = session;
+  const stream = await navigator.mediaDevices.getUserMedia({
+    audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+  });
+  if (mine !== session) { stream.getTracks().forEach((t) => t.stop()); return; }
+  micStream = stream;
+  showPlayer('learn');
+  lesson = await startLearning(stream, (s) => {
+    if (s.phase === 'done' || s.phase === 'cancel') {
+      lesson = null; stopAll(); setLearnLabel();
+      showMessage(s.phase === 'done'
+        ? `C’est appris : ${s.learned} touches sur 88. Appuyez sur « Écouter mon piano ».` : s.text);
+      return;
+    }
+    target = s.midi;
+    range = { min: target - 6, max: target + 6 };
+    setText(noteLabel, s.phase === 'noise' ? '' : midiToName(target));
+    setText(info, s.text || `Jouez la touche ${midiToKey(target)} sur 88 et laissez-la sonner · ${s.learned} apprises`);
+  });
+  if (mine !== session) { lesson?.stop(); lesson = null; }
+}
+learnBtn.addEventListener('click', () => {
+  startLesson().catch((e) => {
+    console.error(e); stopAll();
+    showMessage(e.name === 'NotAllowedError'
+      ? 'Le micro est bloqué. Autorisez-le pour ce site dans les réglages, puis réessayez.'
+      : 'L’apprentissage n’a pas pu démarrer. Réessayez.');
+  });
+});
+$('lprev').addEventListener('click', () => lesson?.back());
+$('lskip').addEventListener('click', () => lesson?.skip());
+$('ldone').addEventListener('click', () => lesson?.finish());
 $('back').addEventListener('click', stopAll);
 
 // ---------- Cadrage du clavier ----------
@@ -454,7 +515,7 @@ function showChord(t) {
 function frame() {
   requestAnimationFrame(frame);
   const moving = moveView();
-  if (!moving && !dirty && mode !== 'live' && !playing) return; // rien ne bouge : on économise la batterie
+  if (!moving && !dirty && mode !== 'live' && mode !== 'learn' && !playing) return; // rien ne bouge : on économise la batterie
   dirty = false;
   const kbH = keyboardHeight();
   const top = H - kbH;
@@ -465,12 +526,13 @@ function frame() {
   const active = new Set();
   if (mode === 'live') {
     // Les notes arrivent avec ~1 s de retard : on décale l'affichage d'autant.
-    const t = nowSec - DISPLAY_DELAY;
+    const t = nowSec - displayDelay;
+    learned?.tick(nowSec);
     processPrecise(nowSec);
     for (const n of liveNotes) {
       range.min = Math.min(range.min, n.midi);
       range.max = Math.max(range.max, n.midi);
-      if (n.start <= t && t < n.end) active.add(n.midi);
+      if (n.start <= t && t < (n.end ?? Infinity)) active.add(n.midi);
     }
     drawNotes(ctx, liveNotes, t, ceiling, top, W, PX_PER_SEC, 'live', view);
   } else if (mode === 'play') {
@@ -483,6 +545,11 @@ function frame() {
     if (active.size) setText(info, [...active].sort((x, y) => x - y).map(midiToName).join(' ')); // sinon : dernières notes ou titre
     if (!resumeAfterSeek) seek.value = Math.max(0, t);
     seek.style.setProperty('--p', `${(Math.max(0, t) / duration) * 100}%`);
+  }
+  if (mode === 'learn') {
+    lesson?.tick(nowSec);
+    active.add(target);
+    level.firstElementChild.style.transform = 'scaleX(1)';
   }
   if (mode === 'live') showActive(active, nowSec);
   drawKeyboard(ctx, top, W, kbH, active, view, safeBottom);
