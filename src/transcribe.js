@@ -1,25 +1,10 @@
-// Fichier audio -> notes et accords à jouer. Tout se passe sur l'appareil.
-import { loadModel, getLib, normalize } from './precise.js';
+// Musique (fichier ou micro) -> notes et accords à jouer. Tout se passe sur l'appareil.
+import { SR } from './engine.js';
 import { midiToName } from './yin.js';
 
-const SR = 22050;          // fréquence attendue par le modèle
 export const MAX_MIN = 15; // durée maximale acceptée, en minutes
-// Le morceau est analysé par tranches, avec un peu de son avant et après,
-// pour garder une mémoire et un temps de calcul raisonnables sur téléphone.
-const CORE = 24, BEFORE = 1, AFTER = 4;
-// Seuils réglés sur des morceaux de piano dont les notes sont connues.
-const ONSET = 0.6, HOLD = 0.2;
 
-// Retire les harmoniques prises pour des notes : bien plus faibles qu'une note plus
-// grave jouée en même temps. Moins sévère qu'au micro, pour garder les vraies octaves.
-export function dropEchoes(notes) {
-  return notes.filter((n) => !notes.some((m) =>
-    [12, 19, 24, 28].includes(n.pitchMidi - m.pitchMidi) &&
-    Math.abs(m.startTimeSeconds - n.startTimeSeconds) < 0.1 &&
-    n.amplitude < 0.4 * m.amplitude));
-}
-
-// Décode le fichier (MP3, M4A, WAV…) en mono 22 050 Hz.
+// Décode le fichier (MP3, M4A, WAV…) en mono, à la fréquence attendue par le modèle.
 export async function decodeAudio(arrayBuffer) {
   const buf = await new OfflineAudioContext(1, 1, SR).decodeAudioData(arrayBuffer);
   const mono = new Float32Array(buf.length);
@@ -30,32 +15,63 @@ export async function decodeAudio(arrayBuffer) {
   return mono;
 }
 
-// samples : Float32Array mono à 22 050 Hz. onProgress reçoit une valeur de 0 à 1.
-// cancelled() est consultée entre deux tranches ; renvoie null si l'analyse est annulée.
-export async function transcribe(samples, onProgress = () => {}, cancelled = () => false) {
-  const model = await loadModel();
-  const lib = getLib(), engine = globalThis._tfengine; // moteur TensorFlow.js
-  const total = samples.length / SR, notes = [];
-  for (let t = 0; t < total; t += CORE) {
-    if (cancelled()) return null;
-    const from = Math.max(0, t - BEFORE), to = Math.min(total, t + CORE + AFTER);
-    const part = normalize(samples.slice(Math.round(from * SR), Math.round(to * SR)));
-    const frames = [], onsets = [];
-    engine?.startScope(); // la bibliothèque ne libère pas la mémoire graphique : on le fait ici
-    try {
-      await model.evaluateModel(part, (f, o) => { frames.push(...f); onsets.push(...o); },
-        (p) => { if (!cancelled()) onProgress(Math.min(1, (t + p * CORE) / total)); });
-    } finally { engine?.endScope(); }
-    if (frames.length < 3) continue;
-    const found = lib.noteFramesToTime(
-      lib.outputToNotesPoly(frames, onsets, ONSET, HOLD, 5, true, 4186, 27.5, false, 11));
-    for (const n of dropEchoes(found)) {
-      const start = from + n.startTimeSeconds;
-      if (start < t || start >= t + CORE) continue; // appartient à la tranche voisine
-      notes.push({ midi: n.pitchMidi, start, end: start + n.durationSeconds, velocity: Math.round(n.amplitude * 127) });
-    }
-  }
-  return cancelled() ? null : tidy(notes);
+let worker = null, lastId = 0;
+
+// Nouvelle analyse (elle remplace la précédente). add() accepte le son par morceaux,
+// finish() renvoie les notes. onProgress reçoit { done, count } : secondes déjà
+// analysées et notes trouvées.
+export function startJob(onProgress = () => {}) {
+  const id = ++lastId;
+  let done = 0, resolve, reject;
+  const result = new Promise((ok, ko) => { resolve = ok; reject = ko; });
+  result.catch(() => {});  // l'erreur est rendue par finish()
+  if (!worker) worker = new Worker(new URL('./ai-worker.js', import.meta.url), { type: 'module' });
+  worker.onerror = (e) => { worker?.terminate(); worker = null; reject(new Error(e.message || 'analyse impossible')); };
+  worker.onmessage = ({ data: m }) => {
+    if (m.id !== id) return;
+    if (m.type === 'progress') { done += m.samples / SR; onProgress({ done, count: m.count }); }
+    if (m.type === 'done') { cancelJob(); resolve(tidy(m.notes)); } // la mémoire est rendue tout de suite
+    if (m.type === 'error') { cancelJob(); reject(new Error(m.message)); }
+  };
+  const send = (type, samples) => worker?.postMessage({ type, id, samples }, samples ? [samples.buffer] : []);
+  send('start');
+  return { add: (samples) => send('add', samples), finish: () => { send('finish'); return result; } };
+}
+
+// Annule l'analyse en cours et libère sa mémoire.
+export function cancelJob() { if (worker) { worker.terminate(); worker = null; } }
+
+// samples : Float32Array mono. onProgress reçoit une valeur de 0 à 1.
+export function transcribe(samples, onProgress = () => {}) {
+  const job = startJob(({ done }) => onProgress(Math.min(1, (done * SR) / samples.length)));
+  for (let i = 0; i < samples.length; i += SR * 5) job.add(samples.slice(i, i + SR * 5));
+  return job.finish();
+}
+
+// Écoute une musique au micro. Le son n'est jamais enregistré : il part dans l'analyse,
+// qui avance pendant l'écoute, puis il est oublié. onLevel reçoit le volume et la durée.
+export async function listen(stream, onLevel, onProgress) {
+  const ctx = new AudioContext({ sampleRate: SR });
+  await ctx.resume();
+  const job = startJob(onProgress);
+  const src = ctx.createMediaStreamSource(stream), proc = ctx.createScriptProcessor(4096, 1, 1);
+  let seconds = 0;
+  proc.onaudioprocess = (e) => {
+    const x = e.inputBuffer.getChannelData(0).slice();
+    let s = 0; for (let i = 0; i < x.length; i++) s += x[i] * x[i];
+    seconds += x.length / SR;
+    onLevel(Math.sqrt(s / x.length), seconds);
+    job.add(x);
+  };
+  src.connect(proc).connect(ctx.destination); // nécessaire pour que Safari appelle onaudioprocess
+  const stop = () => { proc.onaudioprocess = null; proc.disconnect(); src.disconnect(); if (ctx.state !== 'closed') ctx.close(); };
+  return { stop, finish: () => { stop(); return job.finish(); } };
+}
+
+// Fait commencer le morceau à sa première note (on lance souvent la musique après l'écoute).
+export function trimStart(notes) {
+  const t = notes.length ? notes[0].start : 0;
+  return notes.map((n) => ({ ...n, start: n.start - t, end: n.end - t }));
 }
 
 // Trie les notes et empêche une note de chevaucher sa propre répétition.

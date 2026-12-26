@@ -60,15 +60,18 @@
           display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; }
   h1 { margin: 0; font: 500 34px/1.1 'Outfit', sans-serif; }
   #home button { background: none; padding: 0 20px; }
-  #mic { font: 500 19px/1.2 'Outfit', sans-serif; }
-  #mic svg { display: block; width: 92px; height: 92px; padding: 26px; margin: 0 auto 12px; border-radius: 50%;
+  #choices { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+  #more { display: flex; flex-wrap: wrap; justify-content: center; }
+  #listen { font: 500 19px/1.2 'Outfit', sans-serif; }
+  #listen svg { display: block; width: 92px; height: 92px; padding: 26px; margin: 0 auto 12px; border-radius: 50%;
              background: linear-gradient(135deg, #3fd0ff, #8b8dff 50%, #ff8fb8); fill: #10142c; box-shadow: 0 0 50px #7f9bff80; }
-  #open { min-height: 44px; border-radius: 22px; font-size: 16px; color: #c9d1f5; }
-  #kinds { margin: -8px 0 0; font-size: 13px; color: #a9b2dc; }
-  #open[hidden] + #kinds { display: none; }
+  #more button { min-height: 44px; border-radius: 22px; font-size: 16px; color: #c9d1f5; }
+  #kinds { margin: 0; font-size: 13px; color: #a9b2dc; }
   #work { width: min(300px, 80vw); display: grid; gap: 14px; justify-items: center; }
   #worktext { margin: 0; font-size: 17px; }
   #workbar { width: 100%; height: 6px; accent-color: var(--accent); }
+  #home #finish { min-height: 48px; padding: 0 28px; border-radius: 24px; font: 500 18px 'Outfit', sans-serif;
+                  background: linear-gradient(135deg, #3fd0ff, #8b8dff 50%, #ff8fb8); color: #10142c; }
   #cancel { min-height: 44px; border-radius: 22px; color: #c9d1f5; }
   #msg { margin: 0; max-width: 44ch; font-size: 15px; line-height: 1.4; }
 
@@ -78,7 +81,7 @@
     #tools { order: 6; flex-basis: 100%; justify-content: center; }
     #home { bottom: 22%; }
     #home { gap: 28px; }
-    #kinds { margin-top: -26px; }
+    #more { flex-direction: column; margin-top: 18px; }
   }
 </style>
 </head>
@@ -87,13 +90,19 @@
 
 <main id="home">
   <h1>Piano Live</h1>
-  <button id="mic"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 1a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3zM4 9v1a6 6 0 0 0 5 5.9V19h2v-3.1A6 6 0 0 0 16 10V9h-2v1a4 4 0 0 1-8 0V9z"/></svg>Écouter mon piano</button>
-  <button id="open">Apprendre un morceau</button>
-  <button id="learn"><span>Apprendre mon piano</span></button>
-  <p id="kinds">Fichier MP3, M4A, WAV ou MIDI</p>
+  <div id="choices">
+    <button id="listen"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 1a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3zM4 9v1a6 6 0 0 0 5 5.9V19h2v-3.1A6 6 0 0 0 16 10V9h-2v1a4 4 0 0 1-8 0V9z"/></svg>Écouter une musique</button>
+    <p id="kinds">Elle joue près du téléphone, vous obtenez ses notes</p>
+    <div id="more">
+      <button id="open">Ouvrir un fichier</button>
+      <button id="mic">Jouer en direct</button>
+      <button id="learn"><span>Apprendre mon piano</span></button>
+    </div>
+  </div>
   <div id="work" hidden>
     <p id="worktext"></p>
     <progress id="workbar" max="1" value="0" aria-label="Analyse du morceau"></progress>
+    <button id="finish" hidden>Voir les notes</button>
     <button id="cancel">Annuler</button>
   </div>
   <p id="msg" role="alert" hidden></p>

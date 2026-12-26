@@ -2,7 +2,8 @@ import { detectPitch, spectralPitch, rms, freqToMidi, midiToName, midiToKey } fr
 import { parseMidi } from './midi.js';
 import { startPrecise, getSensitivity, setSensitivity } from './precise.js';
 import { hasModel, loadModel, startLearned, startLearning } from './learn.js';
-import { decodeAudio, transcribe, findChords, MAX_MIN } from './transcribe.js';
+import { decodeAudio, transcribe, listen, cancelJob, trimStart, findChords, MAX_MIN } from './transcribe.js';
+import { SR } from './engine.js';
 import { drawNight, drawKeyboard, drawNotes, viewFor, FULL_VIEW, FIRST, LAST } from './piano.js';
 
 const canvas = document.getElementById('c');
@@ -11,6 +12,7 @@ const $ = (id) => document.getElementById(id);
 const stage = $('stage'), home = $('home'), topBar = $('top'), msg = $('msg');
 const micBtn = $('mic'), playBtn = $('play'), zoomBtn = $('zoom'), seek = $('seek');
 const fileInput = $('file'), work = $('work'), workText = $('worktext'), workBar = $('workbar');
+const choices = $('choices');
 const tools = $('tools'), rateBtn = $('rate'), soundBtn = $('sound');
 const noteLabel = $('note'), nextLabel = $('next'), info = $('info'), level = $('level');
 
@@ -179,7 +181,7 @@ fileInput.addEventListener('change', async () => {
     const notes = isMidi ? parseMidi(data) : await analyse(data, cancelled);
     if (cancelled()) return;
     if (!notes.length) { stopAll(); showMessage('Aucune note trouvée dans ce fichier.'); return; }
-    openSong(notes, file, isMidi);
+    openSong(notes, file.name.replace(/\.[^.]+$/, ''), isMidi ? null : file);
   } catch (e) {
     if (cancelled()) return;
     console.error(e);
@@ -193,20 +195,87 @@ fileInput.addEventListener('change', async () => {
 async function analyse(data, cancelled) {
   showWork(0);
   const samples = await decodeAudio(data);
-  if (samples.length / 22050 > MAX_MIN * 60) {
+  if (cancelled()) return [];
+  if (samples.length / SR > MAX_MIN * 60) {
     throw Object.assign(new Error('trop long'), { userMessage: `Ce morceau dépasse ${MAX_MIN} minutes. Choisissez-en un plus court.` });
   }
-  return transcribe(samples, showWork, cancelled);
+  return transcribe(samples, (p) => { if (!cancelled()) showWork(p); });
 }
+
+// Écoute d'une musique jouée dans la pièce, puis transcription.
+let listening = null;
+const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+
+async function startListening() {
+  stopAll();
+  const mine = session;
+  const stream = await navigator.mediaDevices.getUserMedia({
+    audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+  });
+  if (mine !== session) { stream.getTracks().forEach((t) => t.stop()); return; }
+  micStream = stream;
+  let count = 0, heard = 0, seconds = 0;
+  const l = await listen(stream, (lvl, s) => {
+    if (mine !== session) return;
+    seconds = s; heard = Math.max(heard * 0.8, lvl);
+    workBar.value = Math.min(1, Math.sqrt(heard) * 2);
+    setText(workText, `J’écoute… ${clock(s)}${count ? ` · ${count} notes` : ''}`);
+    if (s >= MAX_MIN * 60) finishListening();
+  }, (p) => {
+    if (mine !== session) return;
+    count = p.count;
+    if (!listening) showWork(Math.min(1, p.done / seconds));
+  });
+  if (mine !== session) { l.stop(); return; }
+  listening = l;
+  stream.getAudioTracks()[0].addEventListener('ended', finishListening); // micro coupé par le téléphone
+  showWork(0);
+  setText(workText, 'J’écoute… 0:00');
+  $('finish').hidden = false;
+  mode = 'listen';
+  keepAwake();
+}
+
+async function finishListening() {
+  if (!listening) return;
+  const mine = session, l = listening;
+  listening = null;
+  $('finish').hidden = true;
+  setText(workText, 'Recherche des notes…');
+  workBar.removeAttribute('value'); // barre animée, en attendant la première mesure
+  const done = l.finish();
+  micStream.getTracks().forEach((t) => t.stop());
+  micStream = null;
+  try {
+    const notes = trimStart(await done);
+    if (mine !== session) return;
+    if (!notes.length) { stopAll(); showMessage('Aucune note entendue. Rapprochez le téléphone de la musique, puis réessayez.'); return; }
+    openSong(notes, 'Musique écoutée', null);
+  } catch (e) {
+    if (mine !== session) return;
+    console.error(e); stopAll();
+    showMessage('L’analyse n’a pas abouti. Vérifiez votre connexion, puis réessayez.');
+  }
+}
+$('listen').addEventListener('click', () => {
+  startListening().catch((e) => {
+    console.error(e); stopAll();
+    showMessage(e.name === 'NotAllowedError'
+      ? 'Le micro est bloqué. Autorisez-le pour ce site dans les réglages, puis réessayez.'
+      : 'L’écoute n’a pas pu démarrer. Réessayez.');
+  });
+});
+$('finish').addEventListener('click', finishListening);
 
 function showWork(p) {
   work.hidden = false;
-  micBtn.hidden = $('open').hidden = true;
+  choices.hidden = true;
   setText(workText, `Recherche des notes… ${Math.round(p * 100)} %`);
   workBar.value = p;
 }
 
-function openSong(notes, file, isMidi) {
+// file : son d'origine à réécouter, ou null (fichier MIDI, musique écoutée au micro)
+function openSong(notes, title, file) {
   songNotes = notes;
   duration = 0;
   range = { min: LAST, max: FIRST };
@@ -216,19 +285,20 @@ function openSong(notes, file, isMidi) {
     range.max = Math.max(range.max, n.midi);
   }
   chords = findChords(notes, duration);
-  if (!isMidi) {
+  if (file) {
     original = new Audio(URL.createObjectURL(file));
     original.preload = 'auto';
     original.preservesPitch = original.webkitPreservesPitch = true; // ralentir sans changer la hauteur
   }
-  useOriginal = !isMidi;
-  soundBtn.hidden = isMidi;
+  useOriginal = !!file;
+  soundBtn.hidden = !file;
   setSoundLabel();
   setRate(1);
   pausedAt = LEAD_IN;
   seek.max = duration;
   showPlayer('play');
-  info.textContent = file.name.replace(/\.[^.]+$/, '');
+  info.textContent = title;
+  work.hidden = true;
 }
 
 // Position dans le morceau (s). Avec le son d'origine, c'est lui qui donne l'heure.
@@ -389,7 +459,10 @@ function stopAll() {
   scheduled.clear();
   wake?.release(); wake = null;
   work.hidden = true;
-  micBtn.hidden = $('open').hidden = false;
+  choices.hidden = false;
+  $('finish').hidden = true;
+  if (listening) { listening.stop(); listening = null; }
+  cancelJob();
   micStream = null; analyser = null; playing = false; resumeAfterSeek = false;
   mode = 'idle';
   home.hidden = false;
@@ -430,7 +503,7 @@ async function startLesson() {
     if (s.phase === 'done' || s.phase === 'cancel') {
       lesson = null; stopAll(); setLearnLabel();
       showMessage(s.phase === 'done'
-        ? `C’est appris : ${s.learned} touches sur 88. Appuyez sur « Écouter mon piano ».` : s.text);
+        ? `C’est appris : ${s.learned} touches sur 88. Appuyez sur « Jouer en direct ».` : s.text);
       return;
     }
     target = s.midi;
