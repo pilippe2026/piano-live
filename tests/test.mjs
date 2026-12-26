@@ -212,7 +212,8 @@ console.log('Tous les tests passent.');
   const levels = [...new Array(20).fill(0.001), ...new Array(80).fill(0.1)]; // 2 s de silence, puis la musique
   const heard = [{ midi: 60, start: 1 }, { midi: 62, start: 3 }];
   assert.deepEqual(E.dropQuiet(heard, levels), [heard[1]]);
-  assert.equal(E.dropQuiet(heard, new Array(100).fill(0.1)).length, 2);
+  assert.equal(E.dropQuiet(heard, Array.from({ length: 100 }, (_, i) => 0.1 + (i % 10) * 0.02)).length, 2);
+  assert.equal(E.dropQuiet(heard, new Array(100).fill(0.01)).length, 0); // souffle constant
 
   // Une note tenue de 11 s à 15 s : vue par deux fenêtres, elle ne doit sortir qu'une fois.
   let win = 0;
@@ -230,7 +231,7 @@ console.log('Tous les tests passent.');
     heads: async (a, b, k) => ({ vel: new Float32Array(k).fill(80), of: Float32Array.from({ length: k * 4 }, (_, i) => (i % 4 < 2 ? 0 : -1)) }),
   };
   const tr = E.createTranscriber(run);
-  for (let i = 0; i < 20; i++) await tr.add(new Float32Array(E.SR).fill(0.1));
+  for (let i = 0; i < 20; i++) await tr.add(new Float32Array(E.SR).fill(i % 2 ? 0.1 : 0.2));
   const got = await tr.finish();
   assert.equal(got.length, 1);
   assert.ok(got[0].midi === 21 && Math.abs(got[0].start - 11) < 0.1 && Math.abs(got[0].end - 15) < 0.1, JSON.stringify(got));

@@ -155,6 +155,7 @@ export function dropQuiet(notes, levels) {
   const sorted = Float32Array.from(levels).sort();
   const at = (p) => sorted[Math.floor(p * (sorted.length - 1))] || 0;
   const floor = at(0.05);
+  if (at(0.95) < floor * 1.3) return [];    // volume parfaitement constant : un souffle, pas une musique
   if (floor * 6 > at(0.9)) return notes;    // pas de vrai silence : rien à trier
   return notes.filter((n) => {
     const i = Math.floor((n.start * SR) / BLOCK);
