@@ -33,28 +33,30 @@ for (let c = 0; c < CH; c++) {
   windows.push(w);
 }
 
-// Filtres triangulaires sur l'échelle mel (30 Hz à 8 kHz) : [première case, poids…]
+// Filtres triangulaires sur l'échelle mel : [{ première case, poids }…]
 const mel = (f) => 2595 * Math.log10(1 + f / 700);
-const filters = [];
-{
-  const lo = mel(30), hi = mel(8000), pts = [];
+export function melFilters(rate, low, high, sameArea = false) {
+  const lo = mel(low), hi = mel(high), pts = [], out = [];
   for (let i = 0; i < MELS + 2; i++) pts.push(700 * (10 ** ((lo + ((hi - lo) * i) / (MELS + 1)) / 2595) - 1));
   for (let m = 0; m < MELS; m++) {
-    const [a, b, c] = [pts[m], pts[m + 1], pts[m + 2]], w = [];
+    const [a, b, c] = [pts[m], pts[m + 1], pts[m + 2]], w = [], k0 = sameArea ? 2 / (c - a) : 1;
     let first = 0;
     for (let k = 0; k <= WIN / 2; k++) {
-      const f = (k * SR) / WIN, v = Math.min((f - a) / (b - a), (c - f) / (c - b));
-      if (v > 0) { if (!w.length) first = k; w.push(v); }
+      const f = (k * rate) / WIN, v = Math.min((f - a) / (b - a), (c - f) / (c - b));
+      if (v > 0) { if (!w.length) first = k; w.push(v * k0); }
     }
-    filters.push({ first, w: Float32Array.from(w) });
+    out.push({ first, w: Float32Array.from(w) });
   }
+  return out;
 }
+const filters = melFilters(SR, 30, 8000);
 
 const COS = new Float64Array(WIN / 2), SIN = new Float64Array(WIN / 2), REV = new Uint16Array(WIN);
 for (let i = 0; i < WIN / 2; i++) { COS[i] = Math.cos((2 * Math.PI * i) / WIN); SIN[i] = Math.sin((2 * Math.PI * i) / WIN); }
 for (let i = 1; i < WIN; i++) REV[i] = (REV[i >> 1] >> 1) | (i & 1 ? WIN >> 1 : 0);
 
-function fft(re, im) {
+// Transformée de Fourier sur place, 2048 points.
+export function fft(re, im) {
   for (let i = 0; i < WIN; i++) {
     const j = REV[i];
     if (j > i) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; }

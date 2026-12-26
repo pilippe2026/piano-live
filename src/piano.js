@@ -1,6 +1,6 @@
 // Géométrie et dessin du clavier 88 touches (MIDI 21 = La0 à MIDI 108 = Do8).
 
-import { midiToName } from './yin.js';
+import { midiToName } from './names.js';
 
 export const FIRST = 21;
 export const LAST = 108;

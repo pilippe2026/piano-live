@@ -9,7 +9,7 @@ Application web installable (PWA), hébergée gratuitement sur GitHub Pages, san
 |---|---|
 | Écouter une musique | Le micro écoute une musique jouée dans la pièce, puis ses notes et accords s'affichent, prêts à jouer |
 | Ouvrir un fichier (MP3, M4A, WAV, MIDI) | Même résultat à partir d'un fichier, avec le son d'origine ou un son de piano |
-| Jouer en direct | Les notes jouées s'affichent tout de suite (timbres appris avec « Apprendre mon piano », sinon Basic Pitch) |
+| Jouer en direct | Les notes jouées s'affichent environ 0,2 s après l'attaque |
 
 Les morceaux se lisent avec pause, retour de 5 s et vitesse 100 / 75 / 50 %.
 
@@ -23,7 +23,9 @@ Mesure sur 8 extraits de 40 s de vrais enregistrements (jeu de test MAESTRO), so
 | Basic Pitch (jusqu'à la v0.11) | 69 % | 45 % |
 | Transkun (v0.12) | 98 % | 88 % |
 
-- Le moteur pèse environ 36 Mo. Il est téléchargé à la première analyse, puis gardé sur l'appareil.
+- « Jouer en direct » utilise Onsets and Frames (Google Magenta, licence Apache 2.0), qui avance image par image. Sur les mêmes extraits au micro simulé : 86 % (F1) et 0,16 s de retard médian, contre 21 % et 1 s pour la détection de la v0.12.
+- `vendor/onsets-frames/live.onnx` contient les poids `onsets_frames_uni` de Magenta.js, sans la partie vélocité, convertis en ONNX et en partie en 8 bits.
+- Les moteurs pèsent environ 55 Mo en tout. Chacun est téléchargé à sa première utilisation, puis gardé sur l'appareil.
 - `net.onnx` et `heads.onnx` sont les poids `2.0.pt` du paquet PyPI `transkun` 2.0.1 convertis en ONNX, avec les multiplications de matrices en 8 bits. `score.onnx` est la partie qui note chaque durée possible.
 - `sw.js` ajoute les en-têtes COOP et COEP, sans lesquels le navigateur limite le calcul à un seul cœur.
 
@@ -57,7 +59,8 @@ Ils tournent aussi à chaque envoi sur GitHub (onglet « Actions »).
 ## Structure
 
 - `index.html`, `manifest.webmanifest`, `sw.js` : page, installation et mode hors ligne
-- `src/yin.js` : détection de hauteur, conversion fréquence / note / touche
+- `src/names.js` : noms des notes et numéros de touche
+- `src/live.js`, `src/live-engine.js`, `src/live-worker.js` : micro vers notes, en direct
 - `src/midi.js` : lecteur de fichiers MIDI
 - `src/transcribe.js` : fichier audio ou micro vers notes, puis reconnaissance des accords
 - `src/engine.js`, `src/ai-worker.js` : calculs autour du modèle, exécutés dans un fil séparé

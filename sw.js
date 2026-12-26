@@ -2,15 +2,14 @@
    Le code est mis en cache à l'installation de chaque version (nom de cache = version) puis servi tout de suite
    depuis l'appareil : l'application s'ouvre vite et marche hors ligne (le micro et les fichiers MIDI n'ont pas
    besoin du réseau). Une nouvelle version = un nouveau nom de cache : penser à changer CACHE à chaque version. */
-const CACHE = 'piano-live-v0.12';
-// Moteur de reconnaissance (environ 36 Mo) : gardé d'une version à l'autre, chargé à la première
-// analyse. Changer ce nom seulement si un fichier de vendor/ort ou vendor/transkun change.
+const CACHE = 'piano-live-v0.13';
+// Moteur de reconnaissance (environ 55 Mo en tout) : gardé d'une version à l'autre, chargé à la première
+// analyse. Changer ce nom seulement si un fichier de vendor/ort, vendor/transkun ou vendor/onsets-frames change.
 const ENGINE = 'piano-live-moteur-1';
 const CODE = [
   './', './index.html', './manifest.webmanifest',
-  './src/app.js', './src/yin.js', './src/midi.js', './src/piano.js', './src/precise.js', './src/transcribe.js', './src/learn.js',
+  './src/app.js', './src/names.js', './src/midi.js', './src/piano.js', './src/live.js', './src/live-engine.js', './src/live-worker.js', './src/transcribe.js',
   './src/engine.js', './src/ai-worker.js',
-  './vendor/basic-pitch/model.json', './vendor/basic-pitch/group1-shard1of1.bin',
   './assets/fonts/outfit-latin-500-normal.woff2',
   './assets/icon-192.png', './assets/icon-512.png',
 ];
@@ -32,7 +31,7 @@ self.addEventListener('fetch', (e) => {
   const req = e.request, url = new URL(req.url);
   if (req.method !== 'GET' || url.origin !== location.origin) return;
   if (url.pathname.endsWith('/sw.js')) return;
-  if (/\/vendor\/(ort|transkun)\//.test(url.pathname)) {
+  if (/\/vendor\/(ort|transkun|onsets-frames)\//.test(url.pathname)) {
     e.respondWith(caches.open(ENGINE).then(async (c) => {
       const hit = await c.match(req);
       if (hit) return isolate(hit);

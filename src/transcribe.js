@@ -1,6 +1,6 @@
 // Musique (fichier ou micro) -> notes et accords à jouer. Tout se passe sur l'appareil.
 import { SR } from './engine.js';
-import { midiToName } from './yin.js';
+import { midiToName } from './names.js';
 
 export const MAX_MIN = 15; // durée maximale acceptée, en minutes
 

@@ -1,33 +1,7 @@
 import assert from 'node:assert/strict';
-import { detectPitch, freqToMidi, midiToName, midiToKey } from '../src/yin.js';
+import { midiToName, midiToKey } from '../src/names.js';
 import { parseMidi } from '../src/midi.js';
 import { keyGeometry, isBlack, viewFor, FULL_VIEW, FIRST, LAST } from '../src/piano.js';
-
-// --- Détection YIN sur sinus synthétiques (La0 à Do8) ---
-const SR = 44100;
-function sine(freq, n = 4096, harmonics = [1, 0.5, 0.25]) {
-  const b = new Float32Array(n);
-  for (let i = 0; i < n; i++) {
-    let v = 0;
-    harmonics.forEach((a, h) => { v += a * Math.sin(2 * Math.PI * freq * (h + 1) * i / SR); });
-    b[i] = v * 0.3;
-  }
-  return b;
-}
-let worstCents = 0;
-for (let midi = 21; midi <= 108; midi++) {
-  const f = 440 * Math.pow(2, (midi - 69) / 12);
-  const p = detectPitch(sine(f), SR);
-  assert.ok(p, `aucune détection pour MIDI ${midi}`);
-  const got = Math.round(freqToMidi(p.freq));
-  assert.equal(got, midi, `MIDI ${midi} (${f.toFixed(1)} Hz) détecté comme ${got}`);
-  worstCents = Math.max(worstCents, Math.abs(100 * (freqToMidi(p.freq) - midi)));
-}
-console.log(`YIN : 88/88 touches correctes, erreur max ${worstCents.toFixed(1)} cents`);
-
-// Silence / bruit blanc : pas de note
-assert.equal(detectPitch(new Float32Array(4096), SR), null);
-console.log('YIN : silence ignoré');
 
 // --- Noms et numéros de touche ---
 assert.equal(midiToName(69), 'La4');
@@ -75,58 +49,6 @@ console.log('MIDI : 3 notes lues avec les bons temps');
 
 console.log('Tous les tests passent.');
 
-// Spectre : la note jouée est retrouvée à partir de ses harmoniques (Do3 à Do6)
-{
-  const { spectralPitch } = await import('../src/yin.js');
-  const N = 4096, SR2 = 48000;
-  for (let m = 48; m <= 84; m++) {
-    const mag = new Float32Array(N / 2), f = 440 * 2 ** ((m - 69) / 12);
-    [0.4, 1, 0.6, 0.5, 0.3].forEach((a, k) => {
-      const b = Math.round(f * (k + 1) * Math.sqrt(1 + 0.0004 * (k + 1) ** 2) / (SR2 / N));
-      if (b < mag.length) mag[b] = a;
-    });
-    assert.equal(spectralPitch(mag, SR2, N).midi, m);
-  }
-  console.log('Spectre : notes du centre retrouvées');
-}
-
-// IA : volume, fantômes, raccord des notes
-{
-  const { normalize, removeGhosts, findSame } = await import('../src/precise.js');
-  const b = Float32Array.from([0.01, -0.02, 0.005]);
-  normalize(b); assert.ok(Math.abs(Math.max(...b.map(Math.abs)) - 0.16) < 1e-6); // gain plafonné x8
-  const silence = Float32Array.from([0.001, -0.001]); normalize(silence); assert.equal(silence[0], Math.fround(0.001));
-  const ns = [
-    { pitchMidi: 60, startTimeSeconds: 0.1, amplitude: 0.9 },
-    { pitchMidi: 72, startTimeSeconds: 0.12, amplitude: 0.4 },  // fantôme
-    { pitchMidi: 64, startTimeSeconds: 0.1, amplitude: 0.5 },   // vraie note (accord)
-    { pitchMidi: 84, startTimeSeconds: 0.1, amplitude: 0.95 },  // forte : gardée
-  ];
-  assert.deepEqual(removeGhosts(ns).map((n) => n.pitchMidi), [60, 64, 84]);
-  assert.ok(findSame([{ midi: 60, start: 1.0, end: 1.5 }], 60, 1.1));
-  assert.equal(findSame([{ midi: 60, start: 1.0, end: 1.5 }], 61, 1.0), undefined);
-  console.log('IA : volume, fantômes et raccord OK');
-}
-
-// Bruit de la pièce : seuils et filtre
-{
-  const { thresholds, isLoud } = await import('../src/precise.js');
-  const lo = thresholds(0), hi = thresholds(1), mid = thresholds(0.4);
-  assert.ok(lo.ratio > mid.ratio && mid.ratio > hi.ratio && lo.minAmp > hi.minAmp);
-  const chunks = [{ t: 1.0, rms: 0.002 }, { t: 1.2, rms: 0.03 }];
-  assert.ok(isLoud(chunks, 1.1, 0.002, mid.ratio));        // vraie note jouée
-  assert.ok(!isLoud(chunks, 0.5, 0.002, mid.ratio));       // rien de fort à ce moment
-  assert.ok(!isLoud([{ t: 1, rms: 0.004 }], 1, 0.002, mid.ratio)); // bruit à peine au-dessus du fond
-  console.log('Bruit : seuils et filtre OK');
-}
-
-// Extrêmes du clavier
-{
-  const { isExtreme } = await import('../src/precise.js');
-  assert.ok(isExtreme(30) && isExtreme(90) && !isExtreme(36) && !isExtreme(60) && !isExtreme(84));
-  console.log('Extrêmes du clavier OK');
-}
-
 // Morceau : doublons, début et accords
 {
   const { tidy, trimStart, findChords } = await import('../src/transcribe.js');
@@ -142,44 +64,6 @@ console.log('Tous les tests passent.');
   assert.deepEqual(findChords(arpeggio, 2).map((c) => c.name), ['Do']);
   assert.deepEqual(findChords([{ midi: 60, start: 0, end: 2 }], 2), []); // une note seule n'est pas un accord
   console.log('Morceau : doublons, début et accords OK');
-}
-
-// Apprentissage (NMF) : un accord est retrouvé grâce aux timbres appris
-{
-  const L = await import('../src/learn.js');
-  const SRx = 48000, F = 8192, map = L.makeBandMap(SRx, F);
-  const spec = (midi, amp = 1, seed = 0) => {
-    const mag = new Float32Array(F / 2), f = 440 * 2 ** ((midi - 69) / 12);
-    [1, 0.7, 0.5, 0.35, 0.25, 0.15].forEach((a, h) => {
-      const b = Math.round((f * (h + 1) * Math.sqrt(1 + 0.0004 * (h + 1) ** 2)) / (SRx / F));
-      if (b < mag.length) mag[b] += a * amp * (1 + 0.05 * Math.sin(seed + h));
-    });
-    return L.toBands(mag, map, new Float32Array(L.NB));
-  };
-  const LEARN_EVERY = 1; // toutes les touches apprises (le cas normal)
-  const templates = [], refs = [];
-  for (let k = 0; k < L.KEYS; k++) {
-    const v = spec(L.FIRST + k);
-    templates.push(k % LEARN_EVERY === 0 ? L.unit(v) : null); refs.push(L.sum(v));
-  }
-  const { W, R } = L.fillMissing(templates, refs);
-  W.push(L.unit(new Float32Array(L.NB).fill(1)));               // bruit
-  let ok = 0, tries = 0;
-  for (const chord of [[48, 52, 55], [60, 64, 67], [72, 76, 79], [36, 43], [84, 88, 91]]) {
-    const v = new Float32Array(L.NB);
-    chord.forEach((m, i) => spec(m, 0.6, i + 1).forEach((x, j) => (v[j] += x)));
-    const h = L.solve(v, W, new Float32Array(W.length).fill(0.01), 40);
-    const top = [...h.slice(0, L.KEYS)].map((x, k) => [x / R[k], L.FIRST + k]).sort((a, b) => b[0] - a[0])
-      .slice(0, chord.length).map((x) => x[1]).sort((a, b) => a - b);
-    tries++; if (top.join() === chord.join()) ok++; else console.log("raté", chord.join(), "->", top.join());
-  }
-  assert.ok(ok >= 4, `accords retrouvés : ${ok}/${tries}`);
-  // suivi : la touche s'allume puis s'éteint
-  const notes = [], step = L.createTracker(R, () => 0.4), h = new Float32Array(L.KEYS);
-  h[60 - L.FIRST] = R[60 - L.FIRST] * 0.8; step(h, 1, (n) => notes.push(n));
-  h[60 - L.FIRST] = 0; step(h, 1.5, () => {});
-  assert.equal(notes.length, 1); assert.equal(notes[0].midi, 60); assert.equal(notes[0].end, 1.5);
-  console.log(`Apprentissage : ${ok}/${tries} accords retrouvés, suivi OK`);
 }
 
 // Moteur : spectre, choix des notes et raccord des fenêtres (réseau remplacé par un faux)
@@ -236,4 +120,44 @@ console.log('Tous les tests passent.');
   assert.equal(got.length, 1);
   assert.ok(got[0].midi === 21 && Math.abs(got[0].start - 11) < 0.1 && Math.abs(got[0].end - 15) < 0.1, JSON.stringify(got));
   console.log('Moteur : spectre, choix des notes et raccord OK');
+}
+
+// En direct : spectre, suivi des touches et découpage du son (réseau remplacé par un faux)
+{
+  const L = await import('../src/live-engine.js');
+  const { MELS } = await import('../src/engine.js');
+  const tone = Float32Array.from({ length: 2048 }, (_, i) => 0.3 * Math.sin((2 * Math.PI * 440 * i) / L.RATE));
+  const out = new Float32Array(MELS);
+  L.melFrame(tone, 1, out);
+  const melOf = (hz) => 2595 * Math.log10(1 + hz / 700);
+  const want = ((melOf(440) - melOf(30)) / (melOf(8000) - melOf(30))) * (MELS + 1) - 1;
+  assert.ok(Math.abs(out.indexOf(Math.max(...out)) - want) <= 1, 'La4 dans la bonne bande');
+
+  const step = L.createKeys(), seen = [], row = (v) => { const r = new Float32Array(88); r[39] = v; return r; }; // Do4
+  // attaque, tenue, attaque répétée, relâchement
+  [[0.9, 0.9], [0.8, 0.9], [0, 0.9], [0.9, 0.9], [0, 0.1]].forEach(([o, f], t) =>
+    step(row(o), row(f), t, 0.3, true, (e) => seen.push([e.midi, e.on, e.t])));
+  assert.deepEqual(seen, [[60, true, 0], [60, false, 3], [60, true, 3], [60, false, 4]]);
+  step(row(0.9), row(0.9), 5, 0.3, false, () => assert.fail('note dans le silence'));
+  assert.ok(L.onsetThreshold(0) > L.onsetThreshold(1) && L.onsetThreshold(1) > 0);
+
+  // Le résultat ne dépend pas de la taille des blocs reçus, et l'attente reste courte.
+  const sound = Float32Array.from({ length: L.RATE * 2 }, (_, i) => (i < L.RATE ? 0.0005 : 0.2) * Math.sin(i * 0.17));
+  const play = async (block) => {
+    let n = 0; const found = [];
+    const live = L.createLive(async (x) => {
+      assert.equal(x.length, L.INPUT);
+      const on = n++ >= 31 ? 0.9 : 0;        // image 31 = 1 s
+      return { onsets: row(on), frames: row(on) };
+    });
+    for (let i = 0; i < sound.length; i += block) {
+      for (const e of await live.add(sound.slice(i, i + block))) found.push({ ...e, late: (i + block) / L.RATE - e.t });
+    }
+    return found;
+  };
+  const a = await play(1024), b = await play(777);
+  assert.deepEqual(a.map((e) => [e.midi, e.on, e.t]), b.map((e) => [e.midi, e.on, e.t]));
+  assert.equal(a.length, 1);
+  assert.ok(Math.abs(a[0].t - 1) < 0.04 && a[0].late < 0.25);
+  console.log(`En direct : spectre, touches et retard (${a[0].late.toFixed(2)} s) OK`);
 }

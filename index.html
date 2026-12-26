@@ -32,7 +32,7 @@
   #top button { flex: none; height: 44px; min-width: 44px; border-radius: 22px; background: #262b45;
                 display: grid; place-items: center; }
   #top svg { width: 20px; height: 20px; fill: currentColor; }
-  #zoom, #rate, #sound, .lb { padding: 0 14px; font-size: 14px; }
+  #zoom, #rate, #sound { padding: 0 14px; font-size: 14px; }
   #rate { min-width: 68px; } #sound { min-width: 82px; }
   #tools { display: flex; gap: 8px; }
   #next { flex: none; font-size: 14px; color: #c9d1f5; white-space: nowrap; }
@@ -96,7 +96,6 @@
     <div id="more">
       <button id="open">Ouvrir un fichier</button>
       <button id="mic">Jouer en direct</button>
-      <button id="learn"><span>Apprendre mon piano</span></button>
     </div>
   </div>
   <div id="work" hidden>
@@ -119,9 +118,6 @@
     <input id="sens" type="range" min="0" max="1" step="0.05" aria-label="Sensibilité du micro" title="Sensibilité du micro">
     <input id="seek" type="range" min="0" max="1" step="0.01" value="0" aria-label="Avancement du morceau">
   </div>
-  <button id="lprev" class="lb" hidden>Précédente</button>
-  <button id="lskip" class="lb" hidden>Passer</button>
-  <button id="ldone" class="lb" hidden>Terminer</button>
   <button id="zoom"></button>
   <div id="tools">
     <button id="rewind" aria-label="Revenir 5 secondes en arrière"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4V.8L4.8 5 10 9.2V6a5.5 5.5 0 1 1-5.5 5.5h-2A7.5 7.5 0 1 0 10 4z"/></svg></button>
