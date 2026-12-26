@@ -127,13 +127,12 @@ console.log('Tous les tests passent.');
   console.log('Extrêmes du clavier OK');
 }
 
-// Morceau : échos, doublons et accords
+// Morceau : doublons, début et accords
 {
-  const { dropEchoes, tidy, findChords } = await import('../src/transcribe.js');
-  const e = (pitchMidi, amplitude) => ({ pitchMidi, amplitude, startTimeSeconds: 1 });
-  assert.deepEqual(dropEchoes([e(60, 0.9), e(72, 0.2), e(84, 0.6)]).map((n) => n.pitchMidi), [60, 84]);
+  const { tidy, trimStart, findChords } = await import('../src/transcribe.js');
   const t = tidy([{ midi: 60, start: 1, end: 2 }, { midi: 60, start: 0, end: 1.5 }, { midi: 60, start: 1.03, end: 2.2 }]);
   assert.deepEqual(t.map((n) => [n.start, n.end]), [[0, 1], [1, 2.2]]);
+  assert.deepEqual(trimStart([{ midi: 60, start: 3, end: 4 }, { midi: 62, start: 5, end: 6 }]).map((n) => [n.start, n.end]), [[0, 1], [2, 3]]);
   const chord = (pcs, start) => pcs.map((midi) => ({ midi, start, end: start + 1.9, velocity: 80 }));
   const song = [...chord([48, 60, 64, 67], 0), ...chord([43, 59, 62, 67], 2), ...chord([45, 60, 64, 69], 4)];
   const found = findChords(song, 6);
@@ -142,7 +141,7 @@ console.log('Tous les tests passent.');
   const arpeggio = [48, 52, 55, 60, 48, 52, 55, 60].map((midi, i) => ({ midi, start: i * 0.25, end: i * 0.25 + 0.25 }));
   assert.deepEqual(findChords(arpeggio, 2).map((c) => c.name), ['Do']);
   assert.deepEqual(findChords([{ midi: 60, start: 0, end: 2 }], 2), []); // une note seule n'est pas un accord
-  console.log('Morceau : échos, doublons et accords OK');
+  console.log('Morceau : doublons, début et accords OK');
 }
 
 // Apprentissage (NMF) : un accord est retrouvé grâce aux timbres appris
@@ -181,4 +180,60 @@ console.log('Tous les tests passent.');
   h[60 - L.FIRST] = 0; step(h, 1.5, () => {});
   assert.equal(notes.length, 1); assert.equal(notes[0].midi, 60); assert.equal(notes[0].end, 1.5);
   console.log(`Apprentissage : ${ok}/${tries} accords retrouvés, suivi OK`);
+}
+
+// Moteur : spectre, choix des notes et raccord des fenêtres (réseau remplacé par un faux)
+{
+  const E = await import('../src/engine.js');
+  const seg = new Float32Array(E.SEG);
+  for (let i = 0; i < seg.length; i++) seg[i] = 0.1 * Math.sin((2 * Math.PI * 440 * i) / E.SR);
+  const f = E.features(seg);
+  assert.equal(f.length, E.T * E.MELS * E.CH);
+  assert.ok(f.every(Number.isFinite));
+  const row = Array.from({ length: E.MELS }, (_, m) => f[(300 * E.MELS + m) * E.CH]);
+  const melOf = (hz) => 2595 * Math.log10(1 + hz / 700);
+  const want = ((melOf(440) - melOf(30)) / (melOf(8000) - melOf(30))) * (E.MELS + 1) - 1;
+  assert.ok(Math.abs(row.indexOf(Math.max(...row)) - want) <= 1, 'La4 dans la bonne bande');
+
+  const n = 10, s = new Float32Array(n * n).fill(-1);
+  s[1 * n + 4] = 3; s[2 * n + 8] = 2; s[4 * n + 6] = 1; s[8 * n + 8] = 5; // [2,8] chevauche deux meilleures notes
+  assert.deepEqual(E.bestIntervals(s, n), [[1, 4], [4, 6], [8, 8]]);
+  assert.deepEqual(E.bestIntervals(s, n, 5), [[8, 8]]);
+  assert.equal(E.fine(0), 0);
+  assert.ok(E.fine(3) > 0 && E.fine(-3) < 0 && E.fine(500) === 0.5);
+
+  // Bruit pris pour un bloc de notes : retiré ; un vrai accord de dix notes reste.
+  const chordOf = (k, len) => Array.from({ length: k }, (_, i) => [10 + i, 5, 5 + len]);
+  assert.equal(E.dropWalls(chordOf(40, 400)).length, 0);
+  assert.equal(E.dropWalls(chordOf(10, 400)).length, 10);
+  const played = Array.from({ length: 50 }, (_, i) => [30, i * 10, i * 10 + 8]);
+  assert.deepEqual(E.dropWalls([...chordOf(20, 400), ...played]), played);
+
+  const levels = [...new Array(20).fill(0.001), ...new Array(80).fill(0.1)]; // 2 s de silence, puis la musique
+  const heard = [{ midi: 60, start: 1 }, { midi: 62, start: 3 }];
+  assert.deepEqual(E.dropQuiet(heard, levels), [heard[1]]);
+  assert.equal(E.dropQuiet(heard, Array.from({ length: 100 }, (_, i) => 0.1 + (i % 10) * 0.02)).length, 2);
+  assert.equal(E.dropQuiet(heard, new Array(100).fill(0.01)).length, 0); // souffle constant
+
+  // Une note tenue de 11 s à 15 s : vue par deux fenêtres, elle ne doit sortir qu'une fois.
+  let win = 0;
+  const run = {
+    net: async () => { win++; return new Float32Array(E.SYMS * E.T * E.D); },
+    score: (() => { let call = 0; return async () => {
+      const out = new Float32Array(E.BATCH * E.T * E.T).fill(-1);
+      if (call++ % 11 === 0) { // touches 21 à 28 : la note est sur la première
+        const at = (sec) => Math.round(((sec + 3 - 13 * (win - 1)) * E.SR) / 512);
+        const a = Math.max(0, at(11)), b = Math.min(E.T - 1, at(15));
+        if (b > a) out[a * E.T + b] = 50;
+      }
+      return out;
+    }; })(),
+    heads: async (a, b, k) => ({ vel: new Float32Array(k).fill(80), of: Float32Array.from({ length: k * 4 }, (_, i) => (i % 4 < 2 ? 0 : -1)) }),
+  };
+  const tr = E.createTranscriber(run);
+  for (let i = 0; i < 20; i++) await tr.add(new Float32Array(E.SR).fill(i % 2 ? 0.1 : 0.2));
+  const got = await tr.finish();
+  assert.equal(got.length, 1);
+  assert.ok(got[0].midi === 21 && Math.abs(got[0].start - 11) < 0.1 && Math.abs(got[0].end - 15) < 0.1, JSON.stringify(got));
+  console.log('Moteur : spectre, choix des notes et raccord OK');
 }

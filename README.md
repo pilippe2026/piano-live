@@ -5,11 +5,27 @@ Application web installable (PWA), hébergée gratuitement sur GitHub Pages, san
 
 ## Modes
 
-| Mode | État | Principe |
+| Mode | Principe |
+|---|---|
+| Écouter une musique | Le micro écoute une musique jouée dans la pièce, puis ses notes et accords s'affichent, prêts à jouer |
+| Ouvrir un fichier (MP3, M4A, WAV, MIDI) | Même résultat à partir d'un fichier, avec le son d'origine ou un son de piano |
+| Jouer en direct | Les notes jouées s'affichent tout de suite (timbres appris avec « Apprendre mon piano », sinon Basic Pitch) |
+
+Les morceaux se lisent avec pause, retour de 5 s et vitesse 100 / 75 / 50 %.
+
+## Reconnaissance des notes
+
+Les musiques écoutées et les fichiers sont transcrits sur l'appareil par Transkun v2 (Yujia Yan, licence MIT), un modèle spécialisé dans le piano, exécuté par ONNX Runtime Web.
+Mesure sur 8 extraits de 40 s de vrais enregistrements (jeu de test MAESTRO), son de micro de téléphone simulé, note juste à 50 ms près :
+
+| Moteur | Piano seul (F1) | Avec voix, basse et batterie synthétiques (F1) |
 |---|---|---|
-| Micro en direct | Prototype fonctionnel | Détection monophonique YIN, notes qui montent depuis le clavier |
-| Morceau MIDI | Fonctionnel | Notes et accords à jouer, pause, retour de 5 s, vitesse 100 / 75 / 50 % |
-| Morceau audio (MP3, M4A, WAV) | Fonctionnel | Le fichier est transcrit sur l'appareil (Basic Pitch), puis joué comme un MIDI, avec le son d'origine ou un son de piano |
+| Basic Pitch (jusqu'à la v0.11) | 69 % | 45 % |
+| Transkun (v0.12) | 98 % | 88 % |
+
+- Le moteur pèse environ 36 Mo. Il est téléchargé à la première analyse, puis gardé sur l'appareil.
+- `net.onnx` et `heads.onnx` sont les poids `2.0.pt` du paquet PyPI `transkun` 2.0.1 convertis en ONNX, avec les multiplications de matrices en 8 bits. `score.onnx` est la partie qui note chaque durée possible.
+- `sw.js` ajoute les en-têtes COOP et COEP, sans lesquels le navigateur limite le calcul à un seul cœur.
 
 ## Mettre en ligne (GitHub Pages)
 
@@ -43,7 +59,8 @@ Ils tournent aussi à chaque envoi sur GitHub (onglet « Actions »).
 - `index.html`, `manifest.webmanifest`, `sw.js` : page, installation et mode hors ligne
 - `src/yin.js` : détection de hauteur, conversion fréquence / note / touche
 - `src/midi.js` : lecteur de fichiers MIDI
-- `src/transcribe.js` : fichier audio vers notes, puis reconnaissance des accords
+- `src/transcribe.js` : fichier audio ou micro vers notes, puis reconnaissance des accords
+- `src/engine.js`, `src/ai-worker.js` : calculs autour du modèle, exécutés dans un fil séparé
 - `src/piano.js` : géométrie et dessin du clavier et des notes
 - `src/app.js` : micro, lecture, boucle d'affichage
 
@@ -53,9 +70,9 @@ Changer le nom du cache dans `sw.js` (`CACHE`), sinon les appareils gardent l'an
 
 ## Limites connues
 
-- Le mode micro ne détecte qu'une note à la fois. Les accords demandent un modèle polyphonique.
+- Le modèle ne connaît que le piano : avec une voix, une basse ou une batterie, des notes sont fausses ou manquent.
+- L'écoute d'une musique donne ses notes à la fin, pas en direct : le modèle a besoin de fenêtres de 16 s.
 - Pas de contenu Spotify : son flux audio est protégé et ses conditions interdisent l'analyse. Sources possibles : micro, fichiers de l'utilisateur, fichiers MIDI.
-- Lecture de l'analyseur à chaque image (60 Hz) : suffisant pour un prototype. Pour moins de latence, passer à un AudioWorklet.
 
 ## Pistes
 
