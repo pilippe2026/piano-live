@@ -133,6 +133,35 @@ export function fine(logit) {
   return Math.min(0.5, Math.max(-0.5, (mean - 0.5) / 0.99));
 }
 
+// Sans musique, le modèle « entend » dans le bruit un bloc de dizaines de notes longues
+// qui commencent ensemble. Deux mains n'en jouent pas autant : on retire ce bloc, et toute
+// la fenêtre s'il en fait l'essentiel. found : [[ligne, début, fin]…] en images.
+const WALL = 13, LONG = Math.round(3 / FRAME_SEC), TOGETHER = Math.round(0.15 / FRAME_SEC);
+export function dropWalls(found) {
+  const long = found.filter(([, s, e]) => e - s > LONG);
+  const wall = new Set();
+  for (const [, s] of long) {
+    const group = long.filter((n) => n[1] >= s && n[1] <= s + TOGETHER);
+    if (group.length >= WALL) group.forEach((n) => wall.add(n));
+  }
+  if (!wall.size) return found;
+  return wall.size * 2 > found.length ? [] : found.filter((n) => !wall.has(n));
+}
+
+// Retire les notes « entendues » pendant que la pièce est silencieuse (avant la musique,
+// par exemple). levels : volume du son par blocs de BLOCK échantillons.
+export const BLOCK = 2205;       // 0,1 s
+export function dropQuiet(notes, levels) {
+  const sorted = Float32Array.from(levels).sort();
+  const at = (p) => sorted[Math.floor(p * (sorted.length - 1))] || 0;
+  const floor = at(0.05);
+  if (floor * 6 > at(0.9)) return notes;    // pas de vrai silence : rien à trier
+  return notes.filter((n) => {
+    const i = Math.floor((n.start * SR) / BLOCK);
+    return Math.max(levels[i] || 0, levels[i + 1] || 0, levels[i + 2] || 0) > floor * 1.6;
+  });
+}
+
 // ---------- Analyse au fil de l'eau ----------
 // run : { net(x) -> ctx, score(ctx de 8 touches) -> s, heads(a, b, n) -> { vel, of } }
 // add() reçoit le son par morceaux ; finish() termine et renvoie toutes les notes.
@@ -140,6 +169,8 @@ export function createTranscriber(run) {
   const PAD = SEG - STEP;                     // silence ajouté avant le début
   let buf = new Float32Array(SEG), have = PAD; // son en attente d'analyse
   let index = 0, received = 0;
+  const levels = [];
+  let power = 0;                              // volume du bloc en cours
   let from = new Array(SYMS).fill(Math.floor(PAD / HOP));
   const byKey = Array.from({ length: SYMS }, () => []);
 
@@ -150,13 +181,14 @@ export function createTranscriber(run) {
     for (let i = 0; i < SEG; i++) { const a = Math.abs(buf[i]); if (a > peak) peak = a; }
     if (peak < SILENCE) { from.fill(0); return; }
     const ctx = await run.net(features(buf));
-    const found = [];                          // [ligne, début, fin]
+    let found = [];                            // [ligne, début, fin]
     for (let p = PEDALS; p < SYMS; p += BATCH) {
       const s = await run.score(ctx.subarray(p * T * D, (p + BATCH) * T * D));
       for (let i = 0; i < BATCH; i++) {
         for (const [b, e] of bestIntervals(s, T, from[p + i], i * T * T)) found.push([p + i, b, e]);
       }
     }
+    found = dropWalls(found);
     from.fill(0);
     if (!found.length) return;
     const n = found.length, a = new Float32Array(n * D), b = new Float32Array(n * D);
@@ -182,7 +214,10 @@ export function createTranscriber(run) {
   }
 
   async function add(samples) {
-    received += samples.length;
+    for (let i = 0; i < samples.length; i++) {
+      power += samples[i] * samples[i];
+      if (++received % BLOCK === 0) { levels.push(Math.sqrt(power / BLOCK)); power = 0; }
+    }
     for (let i = 0; i < samples.length;) {
       const n = Math.min(SEG - have, samples.length - i);
       buf.set(samples.subarray(i, i + n), have);
@@ -202,7 +237,7 @@ export function createTranscriber(run) {
       buf.fill(0, have);
       await analyseWindow();
       const end = received / SR;
-      return notes().filter((n) => n.start < end)
+      return dropQuiet(notes(), levels).filter((n) => n.start < end)
         .map(({ midi, start, end: e, velocity }) => ({ midi, start, end: Math.min(Math.max(e, start + 0.05), end), velocity }));
     },
   };

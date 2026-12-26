@@ -202,6 +202,18 @@ console.log('Tous les tests passent.');
   assert.equal(E.fine(0), 0);
   assert.ok(E.fine(3) > 0 && E.fine(-3) < 0 && E.fine(500) === 0.5);
 
+  // Bruit pris pour un bloc de notes : retiré ; un vrai accord de dix notes reste.
+  const chordOf = (k, len) => Array.from({ length: k }, (_, i) => [10 + i, 5, 5 + len]);
+  assert.equal(E.dropWalls(chordOf(40, 400)).length, 0);
+  assert.equal(E.dropWalls(chordOf(10, 400)).length, 10);
+  const played = Array.from({ length: 50 }, (_, i) => [30, i * 10, i * 10 + 8]);
+  assert.deepEqual(E.dropWalls([...chordOf(20, 400), ...played]), played);
+
+  const levels = [...new Array(20).fill(0.001), ...new Array(80).fill(0.1)]; // 2 s de silence, puis la musique
+  const heard = [{ midi: 60, start: 1 }, { midi: 62, start: 3 }];
+  assert.deepEqual(E.dropQuiet(heard, levels), [heard[1]]);
+  assert.equal(E.dropQuiet(heard, new Array(100).fill(0.1)).length, 2);
+
   // Une note tenue de 11 s à 15 s : vue par deux fenêtres, elle ne doit sortir qu'une fois.
   let win = 0;
   const run = {
