@@ -18,10 +18,10 @@ Les morceaux se lisent avec pause, retour de 5 s et vitesse 100 / 75 / 50 %.
 Les musiques écoutées et les fichiers sont transcrits sur l'appareil par Transkun v2 (Yujia Yan, licence MIT), un modèle spécialisé dans le piano, exécuté par ONNX Runtime Web.
 Mesure sur 8 extraits de 40 s de vrais enregistrements (jeu de test MAESTRO), son de micro de téléphone simulé, note juste à 50 ms près :
 
-| Moteur | Notes justes (F1) |
-|---|---|
-| Basic Pitch (jusqu'à la v0.11) | 69 % |
-| Transkun (v0.12) | 98 % |
+| Moteur | Piano seul (F1) | Avec voix, basse et batterie synthétiques (F1) |
+|---|---|---|
+| Basic Pitch (jusqu'à la v0.11) | 69 % | 45 % |
+| Transkun (v0.12) | 98 % | 88 % |
 
 - Le moteur pèse environ 36 Mo. Il est téléchargé à la première analyse, puis gardé sur l'appareil.
 - `net.onnx` et `heads.onnx` sont les poids `2.0.pt` du paquet PyPI `transkun` 2.0.1 convertis en ONNX, avec les multiplications de matrices en 8 bits. `score.onnx` est la partie qui note chaque durée possible.
