@@ -225,4 +225,10 @@ console.log('Tous les tests passent.');
   assert.equal(sw.match(/piano-live-v([\d.]+)/)[1], VERSION, 'src/version.js et sw.js : même version');
   for (const f of readdirSync(new URL('../src/', import.meta.url))) assert.ok(sw.includes(`./src/${f}`), `${f} absent du cache`);
   console.log(`Version ${VERSION} : cohérente`);
+  // Chaque univers a ses couleurs dans index.html, et son code marche hors ligne
+  const { WORLDS } = await import('../src/worlds.js');
+  const page = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  for (const w of WORLDS.slice(1)) assert.ok(page.includes(`:root[data-world="${w.id}"]`), w.id);
+  for (const w of WORLDS) assert.ok(page.includes(`[data-id="${w.id}"]`), w.id);
+  assert.ok(sw.includes('./src/worlds.js'));
 }

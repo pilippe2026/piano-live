@@ -7,7 +7,8 @@ import { saveSong, listSongs, getSound, updateSong, deleteSong } from './store.j
 import { familyCode, showCode, readCode, serverState, createFamily, joinFamily, leaveFamily, sync } from './family.js';
 import { makePdf } from './pdf.js';
 import { VERSION, followUpdates } from './version.js';
-import { drawNight, drawKeyboard, drawNotes, viewFor, FULL_VIEW, FIRST, LAST } from './piano.js';
+import { drawKeyboard, drawNotes, viewFor, FULL_VIEW, FIRST, LAST } from './piano.js';
+import { WORLDS } from './worlds.js';
 
 const canvas = document.getElementById('c');
 const ctx = canvas.getContext('2d');
@@ -776,6 +777,30 @@ function moveView() {
   return true;
 }
 
+// ---------- Univers ----------
+let world = WORLDS.find((w) => w.id === document.documentElement.dataset.world) || WORLDS[0];
+
+function setWorld(next) {
+  world = next;
+  document.documentElement.dataset.world = world.id;
+  document.querySelector('meta[name="theme-color"]').content = world.bar;
+  setText($('worldname'), world.name);
+  for (const b of $('worlds').children) b.setAttribute('aria-pressed', b.dataset.id === world.id);
+}
+$('worlds').append(...WORLDS.map((w) => {
+  const b = document.createElement('button');
+  b.dataset.id = w.id;
+  b.title = w.name;
+  b.setAttribute('aria-label', `Univers ${w.name}`);
+  b.addEventListener('click', () => {
+    setWorld(w);
+    try { localStorage.setItem('pl-univers', w.id); } catch (_) {}
+    resize();
+  });
+  return b;
+}));
+setWorld(world);
+
 // ---------- Dessin ----------
 const backdrop = document.createElement('canvas');
 let W = 0, H = 0, safeBottom = 0, dirty = true;
@@ -787,7 +812,7 @@ function resize() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const cc = backdrop.getContext('2d');
   cc.setTransform(dpr, 0, 0, dpr, 0, 0);
-  drawNight(cc, W, H - keyboardHeight());
+  world.backdrop(cc, W, H - keyboardHeight());
   safeBottom = parseFloat(getComputedStyle(home).scrollPaddingBottom) || 0;
   dirty = true;
 }
@@ -813,19 +838,29 @@ function frame() {
   ctx.drawImage(backdrop, 0, 0, W, H);
 
   const active = new Set();
+  let played = [], now = 0;
   if (mode === 'play') {
     let t = songTime();
     if (playing && t > duration + 2) { pause(); t = pausedAt = LEAD_IN; } // fin : retour au début
     if (playing && !useOriginal) scheduleSound(t);
     for (const n of songNotes) if (n.start <= t && t < n.end) active.add(n.midi);
-    drawNotes(ctx, songNotes, t, ceiling, top, W, PX_PER_SEC, view);
+    played = drawNotes(ctx, world, songNotes, t, ceiling, top, W, PX_PER_SEC, view, still.matches);
+    now = t;
+    // Les notes se fondent dans le décor sous les commandes
+    const dpr = canvas.width / W;
+    for (let i = 0; i < 28; i++) {
+      ctx.globalAlpha = 1 - i / 28;
+      ctx.drawImage(backdrop, 0, (ceiling + i * 2) * dpr, W * dpr, 2 * dpr, 0, ceiling + i * 2, W, 2);
+    }
+    ctx.globalAlpha = 1;
     showChord(t);
     if (active.size) setText(info, [...active].sort((x, y) => x - y).map(midiToName).join(' ')); // sinon : dernières notes ou titre
     if (!resumeAfterSeek) seek.value = Math.max(0, t);
     setText($('time'), `${clock(Math.max(0, Math.min(t, duration)))} / ${clock(duration)}`);
     seek.style.setProperty('--p', `${(Math.max(0, t) / duration) * 100}%`);
   }
-  drawKeyboard(ctx, top, W, kbH, active, view, safeBottom);
+  drawKeyboard(ctx, world, top, W, kbH, active, view, safeBottom);
+  if (!still.matches) world.over?.(ctx, played, now, top);
 }
 
 setZoom(true);
