@@ -9,7 +9,7 @@ Application web installable (PWA), hébergée gratuitement sur GitHub Pages, san
 |---|---|
 | Écouter | Le micro écoute une musique jouée dans la pièce ou votre piano, puis ses notes et accords s'affichent, prêts à jouer |
 | Ouvrir un fichier (MP3, M4A, WAV, MIDI) | Même résultat à partir d'un fichier, avec le son d'origine ou un son de piano |
-| Mes morceaux | Les morceaux enregistrés sur l'appareil : ouvrir, renommer, exporter en partition (PDF) ou en MIDI, supprimer |
+| Mes morceaux | Les morceaux enregistrés sur l'appareil : ranger dans des dossiers, rechercher, ouvrir, renommer, exporter en partition (PDF) ou en MIDI, supprimer |
 
 Les morceaux se lisent avec pause, retour de 5 s et vitesse 100 / 75 / 50 %. Toucher les notes lance la lecture ou la met en pause (espace et flèche gauche sur ordinateur).
 
@@ -87,6 +87,7 @@ Ils tournent aussi à chaque envoi sur GitHub (onglet « Actions »).
 - `src/rhythm.js`, `src/score.js`, `src/score-worker.js`, `src/pdf.js` : partition
 - `src/version.js` : version affichée et mises à jour
 - `src/store.js` : morceaux enregistrés sur l'appareil (IndexedDB)
+- `src/folders.js` : dossiers et recherche de « Mes morceaux »
 - `src/family.js`, `partage/` : partage en famille, côté application et côté serveur
 - `src/midi.js` : lecture et écriture de fichiers MIDI
 - `src/transcribe.js` : fichier audio ou micro vers notes, puis reconnaissance des accords

@@ -1,6 +1,6 @@
 // Version affichée à l'accueil, et mise à jour de l'application.
 // À chaque version : changer VERSION ici et CACHE dans sw.js (un test vérifie qu'ils vont ensemble).
-export const VERSION = '0.19';
+export const VERSION = '0.20';
 
 // Suit les mises à jour. show(texte, prête) affiche l'état ; free() dit si l'on peut recharger sans gêner.
 // Renvoie { check, apply } : vérifier maintenant, passer à la nouvelle version.

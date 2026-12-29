@@ -1,5 +1,5 @@
 // Morceaux enregistrés sur l'appareil (IndexedDB). L'envoi à la famille est dans family.js.
-// « songs » : { id, name, date, duration, notes, mic, score } et, pour le partage :
+// « songs » : { id, name, date, duration, notes, mic, score, folder } et, pour le partage :
 // uid (le même sur tous les appareils), todo et soundTodo (à envoyer), edit (compte les changements),
 // remoteSound (son disponible en ligne), deleted (supprimé ici, pas encore ailleurs). « sounds » : le son d'origine, rangé à part
 // pour que la liste s'ouvre sans le charger.
@@ -48,6 +48,13 @@ const edit = (id, change) => run('readwrite', (songs) => {
 });
 // Change une partie d'un morceau : son nom, ou ses réglages de partition.
 export const updateSong = (id, change) => edit(id, (s) => ({ ...s, ...change, todo: true, edit: (s.edit || 0) + 1 }));
+// Range des morceaux dans un dossier ('' : aucun), tous ou aucun.
+export const moveSongs = (ids, folder) => run('readwrite', (songs) => {
+  for (const id of ids) songs.get(id).onsuccess = (e) => {
+    const s = e.target.result;
+    if (s && !s.deleted) songs.put({ ...s, folder, todo: true, edit: (s.edit || 0) + 1 });
+  };
+});
 // shared : garde une trace de la suppression, pour la transmettre à la famille.
 export const deleteSong = (id, shared) => run('readwrite', (songs, sounds) => {
   sounds.delete(id);
@@ -85,7 +92,8 @@ export const receive = (changes) => run('readwrite', (songs, sounds) => {
       if (deleted) { if (s) { songs.delete(s.id); sounds.delete(s.id); } }
       else if (s?.deleted) continue;                                   // supprimé ici : la suppression va partir
       else if (s?.todo) songs.put({ ...s, remoteSound: sound });       // changé ici : notre version va partir
-      else songs.put({ ...s, ...song, uid, remoteSound: sound });
+      // Une ancienne version de l'application renvoie le morceau sans son dossier : on garde le nôtre, et on le renvoie.
+      else songs.put({ ...s, ...song, uid, remoteSound: sound, todo: !!s?.folder && song.folder === undefined });
     }
   };
 });

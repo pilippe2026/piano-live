@@ -118,7 +118,27 @@
   .row { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
   #name, #famfield { width: 100%; height: 48px; margin: 0 0 14px; padding: 0 14px; border: 1px solid var(--edge); border-radius: 12px;
           background: var(--night); color: var(--ink); font: 16px system-ui, sans-serif; -webkit-user-select: text; user-select: text; }
-  #library { max-height: calc(100dvh - 32px); }
+  #library { height: min(720px, 100dvh - 32px); max-height: none; }
+  #libtop { position: sticky; top: -20px; z-index: 1; margin: -20px -20px 0; padding: 20px 20px 10px; background: var(--panel); }
+  #libhead { gap: 8px; }
+  #libtitle { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #libback { flex: none; width: 44px; padding: 0; font-size: 26px; line-height: 1; }
+  #search { display: block; width: 100%; height: 44px; padding: 0 14px; border: 1px solid var(--edge); border-radius: 22px;
+            background: var(--night); color: var(--ink); font: 16px system-ui, sans-serif; -webkit-appearance: none; appearance: none;
+            -webkit-user-select: text; user-select: text; }
+  #search::placeholder { color: var(--muted); opacity: 1; }
+  #library.inside #family { display: none; }
+  #libtools { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+  #libtools button { padding: 0 13px; }
+  .folder { display: flex; align-items: center; gap: 12px; }
+  .folder svg { flex: none; width: 24px; height: 24px; fill: var(--accent); }
+  .folder > span { flex: 1 1 0; min-width: 0; }
+  #movebox, #pickbox { max-height: calc(100dvh - 32px); }
+  #movebox button { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #picklist label { display: flex; align-items: center; gap: 12px; min-height: 52px; border-top: 1px solid var(--line); cursor: pointer; }
+  #picklist input { flex: none; width: 22px; height: 22px; accent-color: var(--accent); }
+  #picklist .song { flex: 1 1 0; min-width: 0; color: var(--text); }
+  #pickbox .row { position: sticky; bottom: -20px; margin: 0 -20px -20px; padding: 12px 20px 20px; background: var(--panel); }
   #libhead { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
   #libhead h2 { margin: 0; }
   #family { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; font-size: 14px; color: var(--text); }
@@ -235,9 +255,18 @@
 </header>
 
 <dialog id="library" aria-labelledby="libtitle">
-  <div id="libhead"><h2 id="libtitle">Mes morceaux</h2><button id="libclose">Fermer</button></div>
+  <div id="libtop">
+    <div id="libhead"><button id="libback" aria-label="Retour à tous les morceaux" hidden>‹</button><h2 id="libtitle">Mes morceaux</h2><button id="libclose">Fermer</button></div>
+    <input id="search" type="search" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search">
+  </div>
   <div id="family" hidden><span id="famtext" role="status"></span><button id="fambtn"></button></div>
-  <p id="empty" hidden>Aucun morceau pour l’instant. Touchez « Écouter » à l’accueil, puis « Enregistrer ».</p>
+  <div id="libtools">
+    <button id="foldernew">Nouveau dossier</button>
+    <button id="folderadd" class="main" aria-label="Ajouter des morceaux">Ajouter</button>
+    <button id="foldername">Renommer</button>
+    <button id="folderdel">Supprimer</button>
+  </div>
+  <p id="empty" role="status" hidden></p>
   <ul id="songs"></ul>
   <p id="credit">Son du piano : <a href="https://archive.org/details/SalamanderGrandPianoV3" target="_blank" rel="noopener">Salamander Grand Piano</a> d’Alexander Holm, adapté, licence <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">CC BY 3.0</a>. Partitions gravées par <a href="https://www.verovio.org" target="_blank" rel="noopener">Verovio</a>, licence LGPL 3.0</p>
 </dialog>
@@ -260,6 +289,7 @@
   <div class="stack">
     <button id="toscore" class="main">Partition à imprimer</button>
     <button id="tomidi">Fichier MIDI</button>
+    <button id="move">Ranger dans un dossier</button>
     <button id="rename">Renommer</button>
     <button id="remove">Supprimer</button>
     <button id="exportclose">Annuler</button>
@@ -295,6 +325,21 @@
   </form>
 </dialog>
 
+<dialog id="movebox" aria-labelledby="movetitle">
+  <h2 id="movetitle">Ranger dans un dossier</h2>
+  <div class="stack">
+    <div id="movelist" class="stack"></div>
+    <button id="movenew">Nouveau dossier…</button>
+    <button id="moveclose">Annuler</button>
+  </div>
+</dialog>
+<dialog id="pickbox" aria-labelledby="picktitle">
+  <h2 id="picktitle"></h2>
+  <form id="pickform">
+    <div id="picklist"></div>
+    <div class="row"><button type="button" id="pickcancel">Annuler</button><button id="pickok" class="main">Ajouter</button></div>
+  </form>
+</dialog>
 <dialog id="delbox" aria-labelledby="deltitle">
   <h2 id="deltitle">Supprimer ce morceau ?</h2>
   <p id="deltext"></p>
