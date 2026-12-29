@@ -3,7 +3,8 @@ import { parseMidi, writeMidi } from './midi.js';
 import { decodeAudio, transcribe, listen, cancelJob, trimTake, findChords, MAX_MIN } from './transcribe.js';
 import { SR } from './engine.js';
 import { loadPiano, createOutput, playNote } from './sound.js';
-import { saveSong, listSongs, getSound, renameSong, deleteSong } from './store.js';
+import { saveSong, listSongs, getSound, updateSong, deleteSong } from './store.js';
+import { makePdf } from './pdf.js';
 import { drawNight, drawKeyboard, drawNotes, viewFor, FULL_VIEW, FIRST, LAST } from './piano.js';
 
 const canvas = document.getElementById('c');
@@ -14,7 +15,7 @@ const playBtn = $('play'), zoomBtn = $('zoom'), seek = $('seek');
 const fileInput = $('file'), work = $('work'), workText = $('worktext'), workBar = $('workbar');
 const choices = $('choices');
 const tools = $('tools'), rateBtn = $('rate'), soundBtn = $('sound');
-const noteLabel = $('note'), nextLabel = $('next'), info = $('info'), saveBtn = $('save'), midiBtn = $('midi');
+const noteLabel = $('note'), nextLabel = $('next'), info = $('info'), saveBtn = $('save'), exportBtn = $('export');
 
 const PX_PER_SEC = 140;      // vitesse de défilement
 
@@ -173,7 +174,7 @@ function openSong(opened) {
   useOriginal = !!sound && !song.mic; // au micro, le piano enregistré sonne mieux que le téléphone
   soundBtn.hidden = !sound;
   saveBtn.hidden = !!song.saved;
-  midiBtn.hidden = !song.saved;
+  exportBtn.hidden = !song.saved;
   preparePiano();
   setSoundLabel();
   setRate(1);
@@ -415,19 +416,20 @@ $('namecancel').addEventListener('click', () => nameBox.close(''));
 async function saveCurrent(leaving) {
   const s = song;
   const answer = await askName(leaving ? 'Enregistrer ce morceau ?' : 'Enregistrer le morceau', s.name, leaving, async (name) => {
-    await saveSong({ name, date: Date.now(), duration, notes: s.notes, mic: !!s.mic }, s.sound);
+    s.id = await saveSong({ name, date: Date.now(), duration, notes: s.notes, mic: !!s.mic }, s.sound);
     s.name = name; s.saved = true;
   });
-  if (answer === 'ok' && song === s) { saveBtn.hidden = true; midiBtn.hidden = false; setText(info, `« ${s.name} » est dans Mes morceaux`); }
+  if (answer === 'ok' && song === s) { saveBtn.hidden = true; exportBtn.hidden = false; setText(info, `« ${s.name} » est dans Mes morceaux`); }
   return answer !== '';
 }
 saveBtn.addEventListener('click', () => { if (playing || waiting) pause(); saveCurrent(false); });
 
-// Fichier MIDI du morceau : menu de partage sur téléphone, téléchargement ailleurs.
-async function exportMidi(s) {
-  const name = s.name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').replace(/^[. ]+|[. ]+$/g, '') || 'Morceau';
-  const file = new File([writeMidi(s.notes, s.name)], `${name}.mid`, { type: 'audio/midi' });
-  if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) {
+// Remet un fichier à l'utilisateur : menu de partage sur téléphone, téléchargement ailleurs.
+const phone = matchMedia('(pointer: coarse)').matches;
+async function deliver(blob, title, extension) {
+  const name = title.replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').replace(/^[. ]+|[. ]+$/g, '') || 'Morceau';
+  const file = new File([blob], `${name}.${extension}`, { type: blob.type });
+  if (phone && navigator.canShare?.({ files: [file] })) {
     try { await navigator.share({ files: [file] }); return; }
     catch (e) { if (e.name === 'AbortError') return; console.error(e); } // refusé : on télécharge
   }
@@ -435,7 +437,114 @@ async function exportMidi(s) {
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 60000);
 }
-midiBtn.addEventListener('click', () => { if (playing || waiting) pause(); exportMidi(song); });
+
+// Choix de l'export
+let exported = null;
+function openExport(s) {
+  exported = s;
+  $('exporttitle').textContent = s.name;
+  $('exportbox').showModal();
+}
+exportBtn.addEventListener('click', () => { if (playing || waiting) pause(); openExport(song); });
+$('exportclose').addEventListener('click', () => $('exportbox').close());
+$('tomidi').addEventListener('click', () => {
+  $('exportbox').close();
+  deliver(new Blob([writeMidi(exported.notes, exported.name)], { type: 'audio/midi' }), exported.name, 'mid');
+});
+$('toscore').addEventListener('click', () => { $('exportbox').close(); openScore(exported); });
+
+// ---------- Partition ----------
+const scoreBox = $('scorebox'), pagesBox = $('pages'), scoreText = $('scoretext');
+const meterSel = $('meter'), speedSel = $('speed');
+let scoreWorker = null, scoreJob = 0, scored = null, pdf = null;
+
+function openScore(s) {
+  scored = { id: s.id, name: s.name, notes: s.notes, options: { meter: 'auto', speed: 1, shift: 0, ...s.score }, from: s };
+  meterSel.value = scored.options.meter;
+  speedSel.value = String(scored.options.speed);
+  $('scoretitle').textContent = s.name;
+  scoreBox.showModal();
+  drawScore();
+}
+
+function clearPages() {
+  for (const img of pagesBox.children) URL.revokeObjectURL(img.src);
+  pagesBox.replaceChildren();
+  pdf = null;
+  $('getpdf').disabled = $('print').disabled = true;
+}
+
+async function drawScore() {
+  const job = ++scoreJob, current = scored;
+  const stale = () => job !== scoreJob;
+  clearPages();
+  scoreText.hidden = false;
+  scoreText.textContent = 'Écriture de la partition…';
+  try {
+    const { pages, meter } = await engrave(job, current);
+    if (stale()) return;
+    meterSel.options[0].textContent = current.options.meter === 'auto' ? `Auto (${meter})` : 'Auto';
+    const images = await Promise.all(pages.map(async (svg, i) => {
+      const img = new Image(2480, 3508);
+      img.alt = `Partition, page ${i + 1} sur ${pages.length}`;
+      // Safari a besoin d'une taille en pixels pour dessiner un SVG dans le PDF.
+      img.src = URL.createObjectURL(new Blob([svg.replace('<svg ', '<svg width="2480" height="3508" ')], { type: 'image/svg+xml' }));
+      await img.decode();
+      return img;
+    }));
+    if (stale()) { images.forEach((img) => URL.revokeObjectURL(img.src)); return; }
+    pagesBox.replaceChildren(...images);
+    pagesBox.scrollTop = 0;
+    $('print').disabled = false;
+    scoreText.textContent = 'Préparation du PDF…';
+    // Préparé d'avance : un téléphone n'ouvre le partage que juste après l'appui.
+    const file = await makePdf(images, current.name);
+    if (stale()) return;
+    pdf = file;
+    $('getpdf').disabled = false;
+    scoreText.hidden = true;
+  } catch (e) {
+    if (stale()) return;
+    console.error(e);
+    scoreText.textContent = pagesBox.children.length ? 'Le PDF n’a pas pu être préparé.'
+      : 'La partition n’a pas pu être écrite. La première fois, une connexion est nécessaire.';
+  }
+}
+
+function engrave(id, { notes, name, options }) {
+  scoreWorker ??= new Worker(new URL('./score-worker.js', import.meta.url), { type: 'module' });
+  return new Promise((ok, ko) => {
+    const fail = (message) => { scoreWorker?.terminate(); scoreWorker = null; ko(new Error(message)); };
+    scoreWorker.onerror = (e) => fail(e.message || 'gravure impossible');
+    scoreWorker.onmessage = ({ data: m }) => { if (m.id !== id) return; if (m.error) fail(m.error); else ok(m); };
+    scoreWorker.postMessage({ id, notes, options: { ...options, title: name } });
+  });
+}
+
+// Un réglage change : la partition est réécrite, et le réglage gardé avec le morceau.
+function setScore(change) {
+  Object.assign(scored.options, change);
+  scored.from.score = { ...scored.options };
+  updateSong(scored.id, { score: scored.from.score }).catch(console.error);
+  drawScore();
+}
+meterSel.addEventListener('change', () => setScore({ meter: meterSel.value, shift: 0 }));
+speedSel.addEventListener('change', () => setScore({ speed: Number(speedSel.value), shift: 0 }));
+$('shift').addEventListener('click', () => setScore({ shift: (scored.options.shift + 1) % 12 }));
+$('getpdf').textContent = phone ? 'Enregistrer ou imprimer' : 'Enregistrer en PDF';
+$('getpdf').addEventListener('click', () => { if (pdf) deliver(pdf, scored.name, 'pdf'); });
+$('print').hidden = phone; // sur téléphone, « Imprimer » est dans le menu de partage
+$('print').addEventListener('click', () => {
+  $('paper').replaceChildren(...[...pagesBox.children].map((img) => img.cloneNode()));
+  print();
+});
+addEventListener('afterprint', () => $('paper').replaceChildren());
+$('scoreclose').addEventListener('click', () => scoreBox.close());
+scoreBox.addEventListener('close', () => {
+  scoreJob++;
+  clearPages();
+  scoreWorker?.terminate(); scoreWorker = null; // rend la mémoire
+});
 
 const el = (tag, props, ...children) => {
   const e = Object.assign(document.createElement(tag), props);
@@ -452,10 +561,10 @@ async function showList() {
     openBtn.onclick = () => openSaved(s);
     const rename = el('button', { textContent: 'Renommer' });
     rename.setAttribute('aria-label', `Renommer ${s.name}`);
-    rename.onclick = async () => { await askName('Renommer le morceau', s.name, false, (name) => renameSong(s.id, name)); refreshList(); };
-    const midi = el('button', { textContent: 'Export MIDI' });
-    midi.setAttribute('aria-label', `Exporter ${s.name} en MIDI`);
-    midi.onclick = () => exportMidi(s);
+    rename.onclick = async () => { await askName('Renommer le morceau', s.name, false, (name) => updateSong(s.id, { name })); refreshList(); };
+    const share = el('button', { textContent: 'Exporter' });
+    share.setAttribute('aria-label', `Exporter ${s.name} : partition ou MIDI`);
+    share.onclick = () => openExport(s);
     const remove = el('button', { textContent: 'Supprimer' });
     remove.setAttribute('aria-label', `Supprimer ${s.name}`);
     remove.onclick = () => {
@@ -467,7 +576,7 @@ async function showList() {
       };
       $('delbox').showModal();
     };
-    return el('li', {}, openBtn, rename, midi, remove);
+    return el('li', {}, openBtn, rename, share, remove);
   }));
 }
 function libraryError(e) {

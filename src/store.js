@@ -1,5 +1,5 @@
 // Morceaux enregistrés sur l'appareil (IndexedDB). Rien n'est envoyé ailleurs.
-// « songs » : { id, name, date, duration, notes, mic } ; « sounds » : le son d'origine, rangé à part
+// « songs » : { id, name, date, duration, notes, mic, score } ; « sounds » : le son d'origine, rangé à part
 // pour que la liste s'ouvre sans le charger.
 let opening = null;
 function open() {
@@ -38,7 +38,8 @@ export async function saveSong(song, sound) {
 }
 export const listSongs = async () => (await run('readonly', (s) => s.getAll())).sort((a, b) => b.date - a.date);
 export const getSound = (id) => run('readonly', (_, sounds) => sounds.get(id));
-export const renameSong = (id, name) => run('readwrite', (songs) => {
-  songs.get(id).onsuccess = (e) => { if (e.target.result) songs.put({ ...e.target.result, name }); };
+// Change une partie d'un morceau : son nom, ou ses réglages de partition.
+export const updateSong = (id, change) => run('readwrite', (songs) => {
+  songs.get(id).onsuccess = (e) => { if (e.target.result) songs.put({ ...e.target.result, ...change }); };
 });
 export const deleteSong = (id) => run('readwrite', (songs, sounds) => { songs.delete(id); sounds.delete(id); });

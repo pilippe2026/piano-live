@@ -32,7 +32,7 @@
   #top button { flex: none; height: 44px; min-width: 44px; border-radius: 22px; background: #262b45;
                 display: grid; place-items: center; }
   #top svg { width: 20px; height: 20px; fill: currentColor; }
-  #zoom, #rate, #sound, #save, #midi { padding: 0 14px; font-size: 14px; }
+  #zoom, #rate, #sound, #save, #export { padding: 0 14px; font-size: 14px; }
   #rate { min-width: 68px; } #sound { min-width: 82px; }
   #tools { display: flex; flex-wrap: wrap; gap: 8px; }
   #top #save { background: linear-gradient(135deg, #3fd0ff, #8b8dff 50%, #ff8fb8); color: #10142c; font-weight: 600; }
@@ -90,6 +90,30 @@
   #songs .song { flex: 1 1 220px; min-width: 0; text-align: left; }
   .song b, .song span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .song b { font-size: 16px; font-weight: 600; color: var(--ink); } .song span { font-size: 13px; }
+  .stack { display: grid; gap: 8px; }
+  dialog button:disabled { opacity: .45; cursor: default; }
+  #exporttitle, #scoretitle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #scorebox { width: 100vw; height: 100dvh; max-width: none; max-height: none; border-radius: 0; padding: 0; }
+  #scorebox[open] { display: flex; flex-direction: column; }
+  #scorehead { display: grid; gap: 10px; font-size: 14px;
+               padding: calc(10px + env(safe-area-inset-top, 0px)) calc(12px + var(--right)) 10px calc(12px + var(--left)); }
+  .line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  #scoretitle { flex: 1 1 0; min-width: 0; margin: 0; }
+  #scorehead button { min-height: 40px; font-size: 14px; }
+  #scorehead select { height: 40px; padding: 0 8px; border: 0; border-radius: 12px; background: #2d3459; color: var(--ink); font: 16px system-ui, sans-serif; }
+  #scorehead label { color: #c9d1f5; }
+  #pages { flex: 1 1 0; min-height: 0; overflow: auto; -webkit-overflow-scrolling: touch; background: #0d1127;
+           padding: 12px calc(12px + var(--right)) calc(12px + env(safe-area-inset-bottom, 0px)) calc(12px + var(--left)); }
+  #pages img { display: block; width: 100%; max-width: 900px; height: auto; margin: 0 auto 12px; background: #fff; }
+  #paper { display: none; }
+  @page { size: A4; margin: 0; }
+  @media print {
+    html, body { height: auto; overflow: visible; background: #fff; }
+    body > *:not(#paper) { display: none !important; }
+    #paper { display: block; }
+    #paper img { display: block; width: 210mm; height: 296.8mm; break-after: page; }
+    #paper img:last-child { break-after: auto; }
+  }
   dialog #credit { margin: 14px 0 0; font-size: 12px; } #credit a { color: inherit; }
   #msg { margin: 0; max-width: 44ch; font-size: 15px; line-height: 1.4; }
 
@@ -151,7 +175,7 @@
     <button id="rate"></button>
     <button id="sound"></button>
     <button id="save" aria-label="Enregistrer le morceau"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M9 2h2v7.2l2.6-2.6L15 8l-5 5-5-5 1.4-1.4L9 9.2zM3 14h2v2h10v-2h2v4H3z"/></svg><span>Enregistrer</span></button>
-    <button id="midi" aria-label="Exporter en MIDI">MIDI</button>
+    <button id="export">Exporter</button>
   </div>
 </header>
 
@@ -159,7 +183,7 @@
   <div id="libhead"><h2 id="libtitle">Mes morceaux</h2><button id="libclose">Fermer</button></div>
   <p id="empty" hidden>Aucun morceau pour l’instant. Jouez ou écoutez une musique, puis touchez « Enregistrer ».</p>
   <ul id="songs"></ul>
-  <p id="credit">Son du piano : <a href="https://archive.org/details/SalamanderGrandPianoV3" target="_blank" rel="noopener">Salamander Grand Piano</a> d’Alexander Holm, adapté, licence <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">CC BY 3.0</a></p>
+  <p id="credit">Son du piano : <a href="https://archive.org/details/SalamanderGrandPianoV3" target="_blank" rel="noopener">Salamander Grand Piano</a> d’Alexander Holm, adapté, licence <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">CC BY 3.0</a>. Partitions gravées par <a href="https://www.verovio.org" target="_blank" rel="noopener">Verovio</a>, licence LGPL 3.0</p>
 </dialog>
 
 <dialog id="namebox" aria-labelledby="nametitle">
@@ -175,11 +199,35 @@
   </form>
 </dialog>
 
+<dialog id="exportbox" aria-labelledby="exporttitle">
+  <h2 id="exporttitle"></h2>
+  <div class="stack">
+    <button id="toscore" class="main">Partition à imprimer</button>
+    <button id="tomidi">Fichier MIDI</button>
+    <button id="exportclose">Annuler</button>
+  </div>
+</dialog>
+
+<dialog id="scorebox" aria-labelledby="scoretitle">
+  <div id="scorehead">
+    <div class="line"><h2 id="scoretitle"></h2><button id="scoreclose">Fermer</button></div>
+    <div class="line">
+      <label>Mesure <select id="meter"><option value="auto">Auto</option><option>2/4</option><option>3/4</option><option>4/4</option><option>6/8</option><option>9/8</option></select></label>
+      <label>Notes <select id="speed"><option value="1">Normales</option><option value="2">Plus longues</option><option value="0.5">Plus courtes</option></select></label>
+      <button id="shift">Décaler d’un temps</button>
+    </div>
+    <div class="line"><button id="getpdf" class="main"></button><button id="print">Imprimer</button><span id="scoretext" role="status"></span></div>
+  </div>
+  <div id="pages"></div>
+</dialog>
+
 <dialog id="delbox" aria-labelledby="deltitle">
   <h2 id="deltitle">Supprimer ce morceau ?</h2>
   <p id="deltext"></p>
   <div class="row"><button id="delcancel">Annuler</button><button id="delok" class="main">Supprimer</button></div>
 </dialog>
+
+<div id="paper"></div>
 
 <script type="module" src="src/app.js"></script>
 <script>
