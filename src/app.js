@@ -4,6 +4,7 @@ import { decodeAudio, transcribe, listen, cancelJob, trimTake, findChords, MAX_M
 import { SR } from './engine.js';
 import { loadPiano, createOutput, playNote } from './sound.js';
 import { saveSong, listSongs, getSound, updateSong, deleteSong } from './store.js';
+import { familyCode, showCode, readCode, serverState, createFamily, joinFamily, leaveFamily, sync } from './family.js';
 import { makePdf } from './pdf.js';
 import { VERSION, followUpdates } from './version.js';
 import { drawNight, drawKeyboard, drawNotes, viewFor, FULL_VIEW, FIRST, LAST } from './piano.js';
@@ -66,6 +67,7 @@ async function openFile(file) {
     if (cancelled()) return;
     if (!notes.length) { stopAll(); showMessage('Aucune note trouvée dans ce fichier.'); return; }
     openSong({ name: file.name.replace(/\.[^.]+$/, ''), notes, sound: isMidi ? null : file });
+    if (familyCode()) keepOpened().catch(console.error);
   } catch (e) {
     if (cancelled()) return;
     console.error(e);
@@ -436,9 +438,20 @@ async function saveCurrent(leaving) {
   const answer = await askName(leaving ? 'Enregistrer ce morceau ?' : 'Enregistrer le morceau', s.name, leaving, async (name) => {
     s.id = await saveSong({ name, date: Date.now(), duration, notes: s.notes, mic: !!s.mic }, s.sound);
     s.name = name; s.saved = true;
+    syncNow();
   });
   if (answer === 'ok' && song === s) { saveBtn.hidden = true; exportBtn.hidden = false; setText(info, `« ${s.name} » est dans Mes morceaux`); }
   return answer !== '';
+}
+// En famille, un fichier ouvert rejoint « Mes morceaux » sans rien demander, une seule fois.
+async function keepOpened() {
+  const s = song, length = duration;
+  const same = (await listSongs()).find((o) => o.name === s.name && o.notes.length === s.notes.length && Math.abs(o.duration - length) < 0.01);
+  if (same) { s.score = same.score; s.id = same.id; }
+  else s.id = await saveSong({ name: s.name, date: Date.now(), duration: length, notes: s.notes, mic: false }, s.sound);
+  s.saved = true;
+  if (song === s) { saveBtn.hidden = true; exportBtn.hidden = false; }
+  syncNow();
 }
 saveBtn.addEventListener('click', () => { if (playing || waiting) pause(); saveCurrent(false); });
 
@@ -469,16 +482,16 @@ $('rename').addEventListener('click', async () => {
   const s = exported;
   $('exportbox').close();
   await askName('Renommer le morceau', s.name, false, (name) => updateSong(s.id, { name }));
-  refreshList();
+  refreshList(); syncNow();
 });
 $('remove').addEventListener('click', () => {
   const s = exported;
   $('exportbox').close();
-  $('deltext').textContent = `« ${s.name} » sera effacé de cet appareil.`;
+  $('deltext').textContent = `« ${s.name} » sera effacé ${familyCode() ? 'pour toute la famille' : 'de cet appareil'}.`;
   $('delok').onclick = async () => {
     $('delbox').close();
-    try { await deleteSong(s.id); } catch (e) { libraryError(e); return; }
-    refreshList();
+    try { await deleteSong(s.id, !!familyCode()); } catch (e) { libraryError(e); return; }
+    refreshList(); syncNow();
   };
   $('delbox').showModal();
 });
@@ -561,7 +574,7 @@ function engrave(id, { notes, name, options }) {
 function setScore(change) {
   Object.assign(scored.options, change);
   scored.from.score = { ...scored.options };
-  updateSong(scored.id, { score: scored.from.score }).catch(console.error);
+  updateSong(scored.id, { score: scored.from.score }).then(syncNow).catch(console.error);
   drawScore();
 }
 meterSel.addEventListener('change', () => setScore({ meter: meterSel.value, shift: 0 }));
@@ -632,7 +645,7 @@ async function openSaved(s) {
     openSong({ ...s, sound: sound || null, saved: true });
   } catch (e) { if (!library.open) library.showModal(); libraryError(e); }
 }
-$('mine').addEventListener('click', () => { library.showModal(); refreshList(); });
+$('mine').addEventListener('click', () => { library.showModal(); refreshList(); showFamily(); syncNow(); });
 $('libclose').addEventListener('click', () => library.close());
 $('delcancel').addEventListener('click', () => $('delbox').close());
 try { localStorage.removeItem('pl-sens'); } catch (_) {} // réglage des versions 0.7 à 0.13, devenu inutile
@@ -658,6 +671,87 @@ document.addEventListener('visibilitychange', () => {
   if (Date.now() - left > 60000 && mode === 'idle' && work.hidden && !picking && !document.querySelector('dialog[open]')) touched = false;
   updates.check();
 });
+
+// ---------- Famille ----------
+const famBox = $('fambox'), famText = $('famtext'), famError = $('famerror');
+let server = 'none';
+
+// Échange avec la famille, sans bloquer l'écran
+async function syncNow() {
+  if (!familyCode()) return;
+  setText(famText, 'Mise à jour…');
+  const ok = await sync(refreshList);
+  if (familyCode()) setText(famText, ok ? 'Partagés avec la famille, à jour' : 'Partage en attente de connexion');
+}
+async function showFamily() {
+  if (!familyCode()) server = await serverState();
+  const joined = !!familyCode();
+  $('family').hidden = !joined && server === 'none'; // service pas encore installé, ou hors ligne
+  $('fambtn').textContent = joined ? 'Famille' : 'Partager';
+  if (!joined) setText(famText, 'Vos morceaux restent sur cet appareil');
+}
+function openFamily(code = '') {
+  const joined = !!familyCode(), create = !joined && server === 'new';
+  $('famin').hidden = !joined;
+  $('famout').hidden = joined;
+  $('famcode').textContent = showCode(familyCode());
+  $('famintro').textContent = create
+    ? 'Vos morceaux enregistrés seront visibles par les personnes que vous inviterez, et les leurs par vous.'
+    : 'Vos morceaux et ceux de la famille seront réunis sur tous les appareils. Le code se trouve dans l’invitation.';
+  $('famfield').hidden = create;
+  $('famfield').value = code && showCode(code);
+  $('famgo').textContent = create ? 'Créer le partage' : 'Rejoindre';
+  famError.hidden = true;
+  famBox.showModal();
+}
+$('famout').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if ($('famgo').disabled) return;
+  const fail = (text) => { famError.textContent = text; famError.hidden = false; };
+  const create = server === 'new', code = readCode($('famfield').value);
+  if (!create && !code) { fail('Ce code n’est pas complet : il compte 12 lettres et chiffres.'); return; }
+  $('famgo').disabled = true;
+  try {
+    await (create ? createFamily() : joinFamily(code));
+    famBox.close();
+    if (location.hash) history.replaceState(null, '', location.pathname);
+    if (!library.open) library.showModal();
+    showFamily(); refreshList(); syncNow();
+    if (create) openFamily(); // montre le code et l'invitation
+  } catch (err) {
+    console.error(err);
+    if (err.status === 409) server = 'ready';
+    fail(err.status === 401 ? 'Ce code n’est pas reconnu. Vérifiez-le, puis réessayez.'
+      : err.status === 409 ? 'Le partage vient d’être créé sur un autre appareil. Demandez-lui une invitation.'
+      : 'Le partage ne répond pas. Vérifiez votre connexion, puis réessayez.');
+  }
+  $('famgo').disabled = false;
+});
+$('fambtn').addEventListener('click', () => openFamily());
+$('famcancel').addEventListener('click', () => famBox.close());
+$('famclose').addEventListener('click', () => famBox.close());
+$('famleave').addEventListener('click', async () => { leaveFamily(); famBox.close(); await showFamily(); });
+$('faminvite').addEventListener('click', async () => {
+  const url = `${location.origin}${location.pathname}#famille=${showCode(familyCode())}`;
+  const text = `Rejoins nos morceaux de piano. Si l’application est déjà sur ton écran d’accueil, ouvre « Mes morceaux », puis « Partager », et saisis ce code : ${showCode(familyCode())}`;
+  try {
+    if (navigator.share) await navigator.share({ title: 'Piano Live', text, url });
+    else { await navigator.clipboard.writeText(`${text}\n${url}`); $('faminvite').textContent = 'Invitation copiée'; }
+  } catch (e) { if (e.name !== 'AbortError') console.error(e); }
+});
+famBox.addEventListener('close', () => { $('faminvite').textContent = 'Inviter'; });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) syncNow(); });
+addEventListener('online', syncNow);
+syncNow();
+// Lien d'invitation ouvert
+function readInvite() {
+  const code = location.hash.startsWith('#famille=') && readCode(location.hash);
+  if (!code || familyCode() || famBox.open) return;
+  server = 'ready';
+  openFamily(code);
+}
+addEventListener('hashchange', readInvite);
+readInvite();
 
 // ---------- Cadrage du clavier ----------
 let zoomed = true;

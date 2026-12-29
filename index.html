@@ -94,11 +94,14 @@
   dialog button { min-height: 44px; padding: 0 16px; border-radius: 22px; background: #2d3459; font-size: 15px; }
   dialog .main { background: linear-gradient(135deg, #3fd0ff, #8b8dff 50%, #ff8fb8); color: #10142c; font-weight: 600; }
   .row { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
-  #name { width: 100%; height: 48px; margin: 0 0 14px; padding: 0 14px; border: 1px solid #4a5384; border-radius: 12px;
+  #name, #famfield { width: 100%; height: 48px; margin: 0 0 14px; padding: 0 14px; border: 1px solid #4a5384; border-radius: 12px;
           background: #0d1127; color: var(--ink); font: 16px system-ui, sans-serif; -webkit-user-select: text; user-select: text; }
   #library { max-height: calc(100dvh - 32px); }
   #libhead { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
   #libhead h2 { margin: 0; }
+  #family { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; font-size: 14px; color: #c9d1f5; }
+  #fambtn { flex: none; }
+  #famcode { font: 500 24px/1.2 'Outfit', sans-serif; text-align: center; color: var(--ink); -webkit-user-select: text; user-select: text; }
   #songs { list-style: none; margin: 0; padding: 0; }
   #songs li { display: flex; gap: 4px; padding: 8px 0; border-top: 1px solid #343a5c; }
   #songs button { background: none; padding: 0 10px; font-size: 14px; color: #c9d1f5; }
@@ -210,6 +213,7 @@
 
 <dialog id="library" aria-labelledby="libtitle">
   <div id="libhead"><h2 id="libtitle">Mes morceaux</h2><button id="libclose">Fermer</button></div>
+  <div id="family" hidden><span id="famtext" role="status"></span><button id="fambtn"></button></div>
   <p id="empty" hidden>Aucun morceau pour l’instant. Touchez « Écouter » à l’accueil, puis « Enregistrer ».</p>
   <ul id="songs"></ul>
   <p id="credit">Son du piano : <a href="https://archive.org/details/SalamanderGrandPianoV3" target="_blank" rel="noopener">Salamander Grand Piano</a> d’Alexander Holm, adapté, licence <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">CC BY 3.0</a>. Partitions gravées par <a href="https://www.verovio.org" target="_blank" rel="noopener">Verovio</a>, licence LGPL 3.0</p>
@@ -250,6 +254,22 @@
     <div class="line"><button id="getpdf" class="main"></button><button id="print">Imprimer</button><span id="scoretext" role="status"></span></div>
   </div>
   <div id="pages"></div>
+</dialog>
+
+<dialog id="fambox" aria-labelledby="famtitle">
+  <h2 id="famtitle">Morceaux en famille</h2>
+  <div id="famin" hidden>
+    <p>Tous vos morceaux enregistrés sont partagés. Chaque membre de la famille peut les ouvrir, les renommer et les supprimer.</p>
+    <p>Pour rejoindre, on ouvre votre invitation ou on saisit ce code dans « Mes morceaux » :</p>
+    <p id="famcode"></p>
+    <div class="row"><button id="famleave">Quitter</button><button id="famclose">Fermer</button><button id="faminvite" class="main">Inviter</button></div>
+  </div>
+  <form id="famout" hidden>
+    <p id="famintro"></p>
+    <input id="famfield" aria-label="Code ou lien d’invitation" placeholder="Code ou lien d’invitation" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done">
+    <p id="famerror" role="alert" hidden></p>
+    <div class="row"><button type="button" id="famcancel">Annuler</button><button id="famgo" class="main"></button></div>
+  </form>
 </dialog>
 
 <dialog id="delbox" aria-labelledby="deltitle">

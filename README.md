@@ -40,6 +40,18 @@ Mesure sur 37 enregistrements de pianistes (jeu ASAP, répertoire classique diff
 L'utilisateur peut corriger la mesure, la longueur des notes et le premier temps ; ses réglages sont gardés avec le morceau.
 Une seule voix par main : une note tenue sous une mélodie est raccourcie.
 
+## Partage en famille
+
+Dossier `partage/` : un petit service Cloudflare (Worker, base D1, stockage KV), gratuit dans la limite de 1 Go de sons et 500 Mo de notes.
+Installation : bouton ci-dessous, sans changer le nom `piano-live-famille`, puis dans l'application « Mes morceaux » > « Partager » > « Créer le partage ».
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/pilippe2026/piano-live/tree/main/partage)
+
+- L'adresse de l'application est publique : c'est le code de famille (12 caractères, tiré au sort, seule son empreinte est gardée en ligne) qui protège les morceaux.
+- Une seule famille par installation. Code perdu : vider la table `family` de la base, puis recréer le partage ; les morceaux restent.
+- Un son de plus de 25 Mo (environ 10 min au micro) n'est pas partagé, ses notes le sont.
+- Deux changements en même temps sur un morceau : le dernier envoyé gagne. Une suppression l'emporte toujours.
+
 ## Mettre en ligne (GitHub Pages)
 
 1. Dépôt public, branche `main`.
@@ -49,7 +61,7 @@ Une seule voix par main : une note tenue sous une mélodie est raccourcie.
 ## Installer sur iPhone, iPad, Android ou ordinateur
 
 Ouvrir l'adresse dans Safari (iPhone, iPad) ou Chrome (Android, ordinateur), puis « Ajouter à l'écran d'accueil » ou « Installer ».
-Rien n'est envoyé sur GitHub : le son du micro est analysé sur l'appareil. Il n'est gardé, sur l'appareil aussi, que si l'on enregistre le morceau.
+Le son du micro est analysé sur l'appareil. Il n'est gardé que si l'on enregistre le morceau, et n'est envoyé en ligne que si l'on a rejoint le partage en famille.
 
 ## Lancer en local
 
@@ -75,6 +87,7 @@ Ils tournent aussi à chaque envoi sur GitHub (onglet « Actions »).
 - `src/rhythm.js`, `src/score.js`, `src/score-worker.js`, `src/pdf.js` : partition
 - `src/version.js` : version affichée et mises à jour
 - `src/store.js` : morceaux enregistrés sur l'appareil (IndexedDB)
+- `src/family.js`, `partage/` : partage en famille, côté application et côté serveur
 - `src/midi.js` : lecture et écriture de fichiers MIDI
 - `src/transcribe.js` : fichier audio ou micro vers notes, puis reconnaissance des accords
 - `src/engine.js`, `src/ai-worker.js` : calculs autour du modèle, exécutés dans un fil séparé
