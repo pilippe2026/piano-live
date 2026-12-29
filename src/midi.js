@@ -85,7 +85,8 @@ export function parseMidi(arrayBuffer) {
 }
 
 // Notes -> fichier MIDI (format 0, piano, 120 à la noire). L'inverse de parseMidi.
-export function writeMidi(notes, name = '') {
+// program : son demandé au lecteur (0 = piano, 25 = guitare folk)
+export function writeMidi(notes, name = '', program = 0) {
   const PPQ = 480, TICKS = PPQ * 2; // 120 à la noire : deux noires par seconde
   const events = [];
   for (const n of notes) {
@@ -100,7 +101,7 @@ export function writeMidi(notes, name = '') {
     return out;
   };
   const title = new TextEncoder().encode(name);
-  const track = [0, 0xff, 3, ...varlen(title.length), ...title, 0, 0xff, 0x51, 3, 0x07, 0xa1, 0x20, 0, 0xc0, 0];
+  const track = [0, 0xff, 3, ...varlen(title.length), ...title, 0, 0xff, 0x51, 3, 0x07, 0xa1, 0x20, 0, 0xc0, program];
   let last = 0;
   for (const [t, ...bytes] of events) { track.push(...varlen(t - last), ...bytes); last = t; }
   track.push(0, 0xff, 0x2f, 0);

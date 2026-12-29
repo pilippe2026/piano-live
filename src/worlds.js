@@ -2,6 +2,7 @@
 // Tout mouvement se calcule à partir de l'heure du morceau : il s'arrête en pause et suit le curseur.
 //   tones  couleur des notes, des graves (à gauche) aux aigus (à droite)
 //   note   dessine une note k = { x, w, cx, yTop, h, c (couleur « r,v,b »), on (jouée), label, start (y du début) }
+//   tab, neck  couleur des lignes de la tablature (« r,v,b »), et du manche de la guitare
 //   sky    derrière les notes ; air : devant les notes ; over : par-dessus le clavier
 // air et over reçoivent les notes jouées depuis peu : { cx, w, c, n }
 
@@ -47,6 +48,7 @@ const nuit = {
   id: 'nuit', name: 'Nuit lumineuse', bar: '#0d1127',
   tones: [[63, 208, 255], [139, 141, 255], [255, 143, 184]],
   keys: { bed: '#080a18', white: '#434d80', black: '#141935', mark: '#d5dcfa', markOn: '#10142c', glow: 50 },
+  tab: '201,209,245', neck: { wood: '#1a2042', fret: '#4a5590', string: '#c3cbf0', number: '#a9b2dc' },
   backdrop(ctx, W, H) {
     ctx.fillStyle = gradient(ctx, 0, 0, 0, H, [[0, '#0d1127'], [1, '#1c2350']]);
     ctx.fillRect(0, 0, W, H);
@@ -68,6 +70,7 @@ const pluie = {
   id: 'pluie', name: 'Matin de pluie', bar: '#dfe9e8',
   tones: [[14, 74, 104], [10, 116, 126], [78, 92, 176]],
   keys: { bed: '#8fb0b3', white: '#f3f8f6', black: '#24454f', mark: '#3c626b', markOn: '#ffffff', glow: 0 },
+  tab: '16,51,61', neck: { wood: '#f3f8f6', fret: '#a9c3c5', string: '#2b525c', number: '#10333d' },
   backdrop(ctx, W, H) {
     ctx.fillStyle = gradient(ctx, 0, 0, 0, H, [[0, '#dfe9e8'], [0.6, '#d3e2e1'], [1, '#b4cfd0']]);
     ctx.fillRect(0, 0, W, H);
@@ -164,6 +167,7 @@ const lanternes = {
   id: 'lanternes', name: 'Fête des lanternes', bar: '#1d1030',
   tones: [[232, 62, 44], [247, 148, 44], [255, 206, 122]],
   keys: { bed: '#12060f', white: '#6d2a33', black: '#200d1a', mark: '#ffd9ae', markOn: '#3a0f14', glow: 40 },
+  tab: '255,225,195', neck: { wood: '#4a1c28', fret: '#8d4a4a', string: '#ffd9ae', number: '#ffd9ae' },
   backdrop(ctx, W, H) {
     ctx.fillStyle = gradient(ctx, 0, 0, 0, H, [[0, '#1d1030'], [0.42, '#4a1d48'], [0.72, '#96383f'], [0.86, '#c95f38']]);
     ctx.fillRect(0, 0, W, H);

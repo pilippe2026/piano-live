@@ -142,7 +142,7 @@ console.log('Tous les tests passent.');
   const { existsSync } = await import('node:fs');
   for (let m = FIRST; m <= LAST; m++) for (const v of [1, 40, 64, 127]) {
     const p = pick(m, v);
-    assert.ok(existsSync(new URL(`../vendor/piano/${p.key}.mp3`, import.meta.url)), p.key);
+    assert.ok(existsSync(new URL(`../vendor/${p.key}.mp3`, import.meta.url)), p.key);
     assert.ok(Math.abs(Math.log2(p.rate) * 12) <= 1.001);
   }
   assert.equal(pick(69, 88).rate, 1);
@@ -242,4 +242,29 @@ console.log('Tous les tests passent.');
   assert.deepEqual(foldersOf([{ folder: 'Noël' }, { folder: 'Bach' }, { folder: 'Noël' }, { folder: '' }, {}], ['Écoles', 'Bach']),
     [{ name: 'Bach', count: 1 }, { name: 'Écoles', count: 0 }, { name: 'Noël', count: 2 }]);
   console.log('Dossiers et recherche : corrects');
+}
+
+// Guitare : doigtés connus, notes toujours jouables, son et tablature écrite
+{
+  const { arrange, OPEN } = await import('../src/tab.js');
+  const { pick } = await import('../src/sound.js');
+  const { buildScore } = await import('../src/score.js');
+  const { existsSync } = await import('node:fs');
+  const strum = (midis, start) => midis.map((midi, i) => ({ midi, start: start + i * 0.01, end: start + 0.9, velocity: 80 }));
+  const shape = (midis) => { const s = Array(6).fill('x'); for (const n of arrange(strum(midis, 0))) s[n.string] = n.fret; return s.join(''); };
+  assert.equal(shape([43, 47, 50, 55, 59, 67]), '320003'); // Sol
+  assert.equal(shape([48, 52, 55, 60, 64]), 'x32010');     // Do
+  assert.equal(shape([41, 48, 53, 57, 60, 65]), '133211'); // Fa, avec barré
+  // Morceau quelconque, même hors de l'étendue : une note par corde à la fois, cases existantes, main raisonnable
+  let seed = 5; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const any = Array.from({ length: 900 }, (_, i) => ({ midi: 21 + Math.floor(rnd() * 88), start: Math.floor(i / 3) * 0.3, end: Math.floor(i / 3) * 0.3 + rnd() * 2 + 0.1, velocity: 40 + rnd() * 80 }));
+  const tab = arrange(any);
+  for (const n of tab) assert.ok(n.fret >= 0 && n.fret <= 24 && OPEN[n.string] + n.fret === n.midi && n.end > n.start);
+  for (let s = 0; s < 6; s++) tab.filter((n) => n.string === s).forEach((n, i, a) => assert.ok(!i || a[i - 1].end <= n.start + 1e-9));
+  assert.deepEqual(arrange([]), []);
+  for (let m = 40; m <= 88; m++) assert.ok(existsSync(new URL(`../vendor/${pick(m, 80, true).key}.mp3`, import.meta.url)));
+  const { xml } = buildScore([...strum([43, 47, 50, 55, 59, 67], 0), ...strum([48, 52, 55, 60, 64], 1), ...strum([43, 47, 50, 55, 59, 67], 2)], { guitar: true });
+  assert.ok(xml.includes('<sign>TAB</sign>') && xml.includes('<string>6</string><fret>3</fret>') && !/undefined|NaN/.test(xml));
+  buildScore(any, { guitar: true });
+  console.log('Guitare : doigtés, son et tablature OK');
 }

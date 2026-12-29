@@ -1,6 +1,6 @@
 # Piano Live
 
-Clavier de piano 88 touches en bas de l'écran, notes qui défilent au-dessus, à partir du son écouté.
+Piano ou guitare, au choix à l'accueil. Au piano : clavier 88 touches en bas de l'écran, notes qui défilent au-dessus. À la guitare : tablature qui défile et manche en bas de l'écran.
 Application web installable (PWA), hébergée gratuitement sur GitHub Pages, sans App Store.
 
 ## Modes
@@ -28,16 +28,33 @@ Mesure sur 8 extraits de 40 s de vrais enregistrements (jeu de test MAESTRO), so
 - `net.onnx` et `heads.onnx` sont les poids `2.0.pt` du paquet PyPI `transkun` 2.0.1 convertis en ONNX, avec les multiplications de matrices en 8 bits. `score.onnx` est la partie qui note chaque durée possible.
 - `sw.js` ajoute les en-têtes COOP et COEP, sans lesquels le navigateur limite le calcul à un seul cœur.
 
+## Guitare
+
+Le choix fait à l'accueil s'applique aux nouveaux morceaux ; chacun garde ensuite son instrument, modifiable dans ses options (« Passer à la guitare »).
+`src/tab.js` choisit la corde et la case de chaque note (accordage standard, sans capodastre) : la suite de doigtés la plus confortable pour la main. Les notes hors de l'étendue de la guitare changent d'octave, celles qu'aucun doigté ne permet sont retirées.
+
+Transkun, entraîné sur du piano, reconnaît aussi la guitare. Mesure sur 12 extraits de 24 s composés avec de vraies notes de guitare folk et nylon, son de micro de téléphone simulé, à 50 ms près :
+
+| Moteur | Mélodie | Arpèges | Accords grattés | Ensemble (F1) |
+|---|---|---|---|---|
+| Transkun (gardé) | 97 % | 98 % | 94 % | 96 % |
+| Basic Pitch | 84 % | 78 % | 82 % | 81 % |
+
+Ce ne sont pas des enregistrements de guitaristes : les glissés, tirés, bends et la guitare électrique ne sont pas mesurés.
+
 ## Son du piano
 
 Enregistrements d'un vrai piano à queue : Salamander Grand Piano V3, d'Alexander Holm, licence CC BY 3.0 (détails et modifications dans `vendor/piano/LICENSE`).
 L'auteur doit rester cité dans l'application (bas de « Mes morceaux »).
+
+Guitare : guitare folk de `tonejs-instruments` (Nicholaus Brosowsky, CC BY 3.0, détails dans `vendor/guitar/LICENSE`), à citer aussi.
 
 ## Partition
 
 `src/rhythm.js` retrouve les temps et les mesures, `src/score.js` écrit le MusicXML (rythme, deux mains, tonalité), Verovio (licence LGPL 3.0, `vendor/verovio`) le grave et `src/pdf.js` en fait un PDF A4.
 Mesure sur 37 enregistrements de pianistes (jeu ASAP, répertoire classique difficile), une minute environ par morceau : temps justes à 60 % (F1, à 70 ms près), 72 % en acceptant une notation deux ou trois fois plus lente ou plus rapide ; mesure à trois temps ou non : juste 31 fois sur 37 ; armure juste 27 fois sur 37.
 L'utilisateur peut corriger la mesure, la longueur des notes et le premier temps ; ses réglages sont gardés avec le morceau.
+À la guitare, la partition a une portée et une tablature.
 Une seule voix par main : une note tenue sous une mélodie est raccourcie.
 
 ## Partage en famille
@@ -93,6 +110,7 @@ Ils tournent aussi à chaque envoi sur GitHub (onglet « Actions »).
 - `src/transcribe.js` : fichier audio ou micro vers notes, puis reconnaissance des accords
 - `src/engine.js`, `src/ai-worker.js` : calculs autour du modèle, exécutés dans un fil séparé
 - `src/piano.js` : géométrie et dessin du clavier et des notes
+- `src/tab.js`, `src/guitar.js` : doigtés de guitare ; dessin de la tablature et du manche
 - `src/worlds.js` : univers visuels (nuit, pluie, lanternes) ; leurs couleurs de boutons sont dans `index.html`
 - `src/app.js` : micro, lecture, boucle d'affichage
 
@@ -105,6 +123,7 @@ L'accueil affiche la version et la compare à celle en ligne. Une nouvelle versi
 
 - Le modèle ne connaît que le piano : avec une voix, une basse ou une batterie, des notes sont fausses ou manquent.
 - Le micro donne les notes à la fin, pas pendant le jeu : le modèle a besoin de fenêtres de 16 s.
+- Guitare : accordage standard seulement, sans capodastre ni effets (glissés, bends).
 - Pas de contenu Spotify : son flux audio est protégé et ses conditions interdisent l'analyse. Sources possibles : micro, fichiers de l'utilisateur, fichiers MIDI.
 
 ## Pistes

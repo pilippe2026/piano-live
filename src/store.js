@@ -1,5 +1,5 @@
 // Morceaux enregistrés sur l'appareil (IndexedDB). L'envoi à la famille est dans family.js.
-// « songs » : { id, name, date, duration, notes, mic, score, folder } et, pour le partage :
+// « songs » : { id, name, date, duration, notes, mic, score, folder, instrument (« guitar », sinon piano) } et, pour le partage :
 // uid (le même sur tous les appareils), todo et soundTodo (à envoyer), edit (compte les changements),
 // remoteSound (son disponible en ligne), deleted (supprimé ici, pas encore ailleurs). « sounds » : le son d'origine, rangé à part
 // pour que la liste s'ouvre sans le charger.
