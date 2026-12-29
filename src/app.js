@@ -2,7 +2,7 @@ import { midiToName } from './names.js';
 import { parseMidi, writeMidi } from './midi.js';
 import { decodeAudio, transcribe, listen, cancelJob, trimTake, findChords, MAX_MIN } from './transcribe.js';
 import { SR } from './engine.js';
-import { loadSound, createOutput, playNote } from './sound.js';
+import { SOUNDS, strum, loadSound, createOutput, playNote } from './sound.js';
 import { saveSong, listSongs, getSound, updateSong, moveSongs, deleteSong } from './store.js';
 import { familyCode, showCode, readCode, serverState, createFamily, joinFamily, leaveFamily, sync } from './family.js';
 import { foldersOf, matches, sameName } from './folders.js';
@@ -175,7 +175,7 @@ function showWork(p) {
 function openSong(opened) {
   song = opened;
   const { sound } = song;
-  const notes = songNotes = onGuitar() ? arrange(song.notes) : song.notes;
+  const notes = songNotes = onGuitar() ? strum(arrange(song.notes)) : song.notes;
   if (onGuitar()) frets = fretsFor(notes);
   duration = 0;
   range = { min: LAST, max: FIRST };
@@ -191,10 +191,9 @@ function openSong(opened) {
     original.preservesPitch = original.webkitPreservesPitch = true; // ralentir sans changer la hauteur
   }
   useOriginal = !!sound && !song.mic; // au micro, le piano enregistré sonne mieux que le téléphone
-  soundBtn.hidden = !sound;
   saveBtn.hidden = !!song.saved;
   exportBtn.hidden = !song.saved;
-  preparePiano();
+  prepareSound();
   setSoundLabel();
   setZoom(true);
   setRate(1);
@@ -229,9 +228,9 @@ function scheduleSound(t) {
   for (; nextNote < songNotes.length && songNotes[nextNote].start < until; nextNote++) {
     const n = songNotes[nextNote];
     if (n.end <= t) continue;
-    const a = audioCtx.currentTime + Math.max(0, n.start - t) / rate;
+    const a = audioCtx.currentTime + Math.max(0, n.start - t) / rate + (n.delay || 0);
     const b = Math.max(a + 0.05, audioCtx.currentTime + (n.end - t) / rate);
-    const voice = playNote(audioCtx, output, n, a, b, () => scheduled.delete(voice), onGuitar());
+    const voice = playNote(audioCtx, output, n, a, b, () => scheduled.delete(voice), chosenSound());
     if (voice) scheduled.add(voice);
   }
 }
@@ -239,18 +238,19 @@ const scheduled = new Set();
 let output = null;
 
 // Enregistrements du piano, chargés dès l'ouverture du morceau
-let pianoReady = false, waiting = false;
-function preparePiano() {
-  const mine = session;
-  pianoReady = false;
-  return loadSound(songNotes, onGuitar()).then(() => {
-    if (mine !== session) return;
-    pianoReady = true;
+let soundState = 'loading', waiting = false, loadId = 0; // 'loading', 'ready' ou 'failed'
+function prepareSound() {
+  const mine = ++loadId;
+  soundState = 'loading';
+  return loadSound(songNotes, chosenSound()).then(() => {
+    if (mine !== loadId) return;
+    soundState = 'ready';
     if (waiting) { waiting = false; play(); }
   }).catch((e) => {
-    if (mine !== session) return;
+    if (mine !== loadId) return;
     console.error(e);
-    if (waiting) { waiting = false; setText(info, 'Le son de l’instrument n’a pas pu être chargé. Vérifiez votre connexion.'); }
+    soundState = 'failed';
+    if (waiting) { waiting = false; setText(info, 'Ce son n’a pas pu être chargé. Vérifiez votre connexion.'); }
   });
 }
 
@@ -263,10 +263,12 @@ function play() {
   // iPhone : son en qualité normale après le micro, et audible même en mode silencieux
   if (navigator.audioSession) navigator.audioSession.type = 'playback';
   if (!useOriginal) {
-    if (!audioCtx) { audioCtx = new AudioContext(); output = createOutput(audioCtx); }
+    if (!audioCtx) { audioCtx = new AudioContext(); output = createOutput(audioCtx, onGuitar()); }
     audioCtx.resume();
-    if (!pianoReady) { // la lecture démarre dès que le son est prêt
-      if (!waiting) { waiting = true; setText(info, 'Chargement du son…'); preparePiano(); }
+    if (soundState !== 'ready') { // la lecture démarre dès que le son est prêt
+      waiting = true;
+      setText(info, 'Chargement du son…');
+      if (soundState === 'failed') prepareSound();
       return;
     }
   }
@@ -329,10 +331,37 @@ function setRate(r) {
 }
 rateBtn.addEventListener('click', () => change(() => setRate(RATES[(RATES.indexOf(rate) + 1) % RATES.length])));
 
-function setSoundLabel() {
-  setLabel(soundBtn, 'Son', useOriginal ? 'Original' : onGuitar() ? 'Guitare' : 'Piano');
+// Son choisi pour chaque instrument, gardé sur l'appareil
+const chosen = {};
+for (const kind of ['piano', 'guitar']) {
+  let id = null;
+  try { id = localStorage.getItem(`pl-son-${kind}`); } catch (_) {}
+  chosen[kind] = SOUNDS[kind].find((s) => s.id === id) || SOUNDS[kind][0];
 }
-soundBtn.addEventListener('click', () => change(() => { useOriginal = !useOriginal; setSoundLabel(); }));
+const chosenSound = () => chosen[instrument];
+
+function setSoundLabel() {
+  setLabel(soundBtn, 'Son', useOriginal ? 'Original' : chosenSound().name);
+}
+soundBtn.addEventListener('click', () => {
+  const choice = (name, about, on, apply) => {
+    const b = el('button', { onclick: () => { $('soundbox').close(); if (!on) change(() => { apply(); setSoundLabel(); }); } },
+      el('b', { textContent: name }), el('span', { textContent: about }));
+    b.setAttribute('aria-pressed', on);
+    return b;
+  };
+  $('soundlist').replaceChildren(
+    ...(original ? [choice('Original', song.mic ? 'L’enregistrement du micro' : 'Le son du fichier', useOriginal, () => { useOriginal = true; })] : []),
+    ...SOUNDS[instrument].map((s) => choice(s.name, s.about, !useOriginal && s === chosenSound(), () => {
+      useOriginal = false;
+      if (s === chosenSound()) return;
+      chosen[instrument] = s;
+      try { localStorage.setItem(`pl-son-${instrument}`, s.id); } catch (_) {}
+      prepareSound();
+    })));
+  $('soundbox').showModal();
+});
+$('soundclose').addEventListener('click', () => $('soundbox').close());
 
 // Déplacement dans le morceau : silence pendant le geste, reprise au relâchement
 let resumeAfterSeek = false;
@@ -380,6 +409,7 @@ function stopAll() {
   if (audioCtx) { audioCtx.close(); audioCtx = null; }
   if (original) { original.pause(); URL.revokeObjectURL(original.src); original = null; }
   scheduled.clear();
+  loadId++;
   song = null; waiting = false;
   wake?.release(); wake = null;
   work.hidden = true;
@@ -809,7 +839,7 @@ $('delcancel').addEventListener('click', () => $('delbox').close());
 try { localStorage.removeItem('pl-sens'); } catch (_) {} // réglage des versions 0.7 à 0.13, devenu inutile
 
 // Toucher à côté d'une fenêtre la ferme
-for (const box of [library, $('exportbox'), $('movebox')]) box.addEventListener('click', (e) => {
+for (const box of [library, $('exportbox'), $('movebox'), $('soundbox')]) box.addEventListener('click', (e) => {
   const r = box.getBoundingClientRect();
   if (e.target === box && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) box.close();
 });

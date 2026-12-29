@@ -1,8 +1,0 @@
-Guitare folk du recueil « tonejs-instruments »
-Auteur : Nicholaus P. Brosowsky
-Source : https://github.com/nbrosowsky/tonejs-instruments, reprise du paquet npm tonejs-instrument-guitar-acoustic-mp3 1.1.2
-Licence des sons : Creative Commons Attribution 3.0 (CC BY 3.0), https://creativecommons.org/licenses/by/3.0/
-
-Cette licence s'applique aux fichiers .mp3 de ce dossier ; la licence du reste de l'application ne les concerne pas.
-Modifications : une note sur trois, silence du début retiré, durée raccourcie avec un fondu, volume égalisé, passage en mono,
-nouvelle conversion en MP3, noms de fichiers = g + numéro MIDI de la note.

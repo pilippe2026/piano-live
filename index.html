@@ -60,7 +60,7 @@
   #mid { flex: 1 1 0; min-width: 0; font-size: 14px;
          display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
   #info { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  #time { padding-left: 10px; font-size: 13px; color: var(--text); font-variant-numeric: tabular-nums; }
+  #time { white-space: nowrap; padding-left: 10px; font-size: 13px; color: var(--text); font-variant-numeric: tabular-nums; }
   #seek { grid-column: 1 / -1; -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 26px; margin: 0;
           background: none; --p: 0%; }
   #seek::-webkit-slider-runnable-track { height: 4px; border-radius: 2px;
@@ -158,6 +158,11 @@
   .song b, .song span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .song b { font-size: 16px; font-weight: 600; color: var(--ink); } .song span { font-size: 13px; }
   .stack { display: grid; gap: 8px; }
+  #soundbox { max-height: calc(100dvh - 32px); }
+  #soundlist { margin-bottom: 14px; }
+  #soundlist button { min-height: 56px; padding: 6px 18px; border-radius: 18px; text-align: left; }
+  #soundlist b { display: block; font-weight: 600; } #soundlist span { font-size: 13px; opacity: .85; }
+  #soundlist [aria-pressed="true"] { background: var(--grad); color: var(--ongrad); }
   dialog button:disabled { opacity: .45; cursor: default; }
   #exporttitle, #scoretitle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #scorebox { width: 100vw; height: 100dvh; max-width: none; max-height: none; border-radius: 0; padding: 0; }
@@ -198,7 +203,7 @@
     #instruments { flex-direction: column; }
     #home #instruments button { min-height: 44px; }
     #listen svg { width: 76px; height: 76px; padding: 21px; margin-bottom: 6px; }
-    #exportbox .stack { grid-template-columns: 1fr 1fr; }
+    :is(#exportbox .stack, #soundlist) { grid-template-columns: 1fr 1fr; }
   }
   @media (orientation: portrait) {
     #save svg { display: none; }
@@ -289,7 +294,7 @@
   </div>
   <p id="empty" role="status" hidden></p>
   <ul id="songs"></ul>
-  <p id="credit">Son du piano : <a href="https://archive.org/details/SalamanderGrandPianoV3" target="_blank" rel="noopener">Salamander Grand Piano</a> d’Alexander Holm, adapté, licence <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">CC BY 3.0</a>. Son de la guitare : <a href="https://github.com/nbrosowsky/tonejs-instruments" target="_blank" rel="noopener">tonejs-instruments</a> de Nicholaus Brosowsky, adapté, même licence. Partitions gravées par <a href="https://www.verovio.org" target="_blank" rel="noopener">Verovio</a>, licence LGPL 3.0</p>
+  <p id="credit">Piano de concert : <a href="https://archive.org/details/SalamanderGrandPianoV3" target="_blank" rel="noopener">Salamander Grand Piano</a> d’Alexander Holm, adapté, licence <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">CC BY 3.0</a>. Autres pianos et guitares : <a href="https://musescore.org/en/handbook/3/soundfonts-and-sfz-files" target="_blank" rel="noopener">MuseScore General</a> de S. Christian Collins et Frank Wen, adapté, licence MIT. Partitions gravées par <a href="https://www.verovio.org" target="_blank" rel="noopener">Verovio</a>, licence LGPL 3.0</p>
 </dialog>
 
 <dialog id="namebox" aria-labelledby="nametitle">
@@ -303,6 +308,12 @@
       <button class="main">Enregistrer</button>
     </div>
   </form>
+</dialog>
+
+<dialog id="soundbox" aria-labelledby="soundtitle">
+  <h2 id="soundtitle">Choisir le son</h2>
+  <div id="soundlist" class="stack"></div>
+  <div class="row"><button id="soundclose">Fermer</button></div>
 </dialog>
 
 <dialog id="exportbox" aria-labelledby="exporttitle">
