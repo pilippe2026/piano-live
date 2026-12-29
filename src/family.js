@@ -69,8 +69,8 @@ async function exchange(onSongs) {
     const path = `/morceaux/${s.uid}`;
     if (s.deleted) { await call(path, { method: 'DELETE' }); await sent(s, 'song'); continue; }
     if (s.todo) {
-      const { name, date, duration, mic, score, notes, folder = '', instrument } = s;
-      try { await call(path, { method: 'PUT', body: JSON.stringify({ name, date, duration, mic, score, notes, folder, instrument }) }); }
+      const { name, date, duration, mic, score, notes, folder = '' } = s;
+      try { await call(path, { method: 'PUT', body: JSON.stringify({ name, date, duration, mic, score, notes, folder }) }); }
       catch (e) { if (e.status !== 413 && e.status !== 400) throw e; } // trop long : il reste sur cet appareil
       await sent(s, 'song');
     }

@@ -23,10 +23,10 @@ const choices = $('choices');
 const tools = $('tools'), rateBtn = $('rate'), soundBtn = $('sound');
 const noteLabel = $('note'), nextLabel = $('next'), info = $('info'), saveBtn = $('save'), exportBtn = $('export');
 
-// Instrument choisi à l'accueil. Un morceau garde le sien.
+// Instrument choisi à l'accueil : il vaut pour tous les morceaux, nouveaux ou enregistrés.
 let instrument = 'piano';
 try { if (localStorage.getItem('pl-instrument') === 'guitar') instrument = 'guitar'; } catch (_) {}
-const onGuitar = () => (song ? song.instrument : instrument) === 'guitar';
+const onGuitar = () => instrument === 'guitar';
 
 const PX_PER_SEC = 140;      // vitesse de défilement
 
@@ -75,7 +75,7 @@ async function openFile(file) {
     const notes = isMidi ? parseMidi(data) : await analyse(data, cancelled);
     if (cancelled()) return;
     if (!notes.length) { stopAll(); showMessage('Aucune note trouvée dans ce fichier.'); return; }
-    openSong({ name: file.name.replace(/\.[^.]+$/, ''), notes, sound: isMidi ? null : file, instrument });
+    openSong({ name: file.name.replace(/\.[^.]+$/, ''), notes, sound: isMidi ? null : file });
     if (familyCode()) keepOpened().catch(console.error);
   } catch (e) {
     if (cancelled()) return;
@@ -147,7 +147,7 @@ async function finishListening() {
     if (mine !== session) return;
     if (!notes.length) { stopAll(); showMessage('Aucune note entendue. Rapprochez le téléphone de l’instrument ou de la musique, puis réessayez.'); return; }
     const when = new Date().toLocaleString('fr-FR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
-    openSong({ name: `Morceau du ${when}`, notes, sound, mic: true, instrument });
+    openSong({ name: `Morceau du ${when}`, notes, sound, mic: true });
   } catch (e) {
     if (mine !== session) return;
     console.error(e); stopAll();
@@ -448,7 +448,7 @@ $('namecancel').addEventListener('click', () => nameBox.close(''));
 async function saveCurrent(leaving) {
   const s = song;
   const answer = await askName(leaving ? 'Enregistrer ce morceau ?' : 'Enregistrer le morceau', s.name, leaving, async (name) => {
-    s.id = await saveSong({ name, date: Date.now(), duration, notes: s.notes, mic: !!s.mic, instrument: s.instrument }, s.sound);
+    s.id = await saveSong({ name, date: Date.now(), duration, notes: s.notes, mic: !!s.mic }, s.sound);
     s.name = name; s.saved = true;
     syncNow();
   });
@@ -458,9 +458,9 @@ async function saveCurrent(leaving) {
 // En famille, un fichier ouvert rejoint « Mes morceaux » sans rien demander, une seule fois.
 async function keepOpened() {
   const s = song, length = duration;
-  const same = (await listSongs()).find((o) => o.name === s.name && (o.instrument === 'guitar') === (s.instrument === 'guitar') && o.notes.length === s.notes.length && Math.abs(o.duration - length) < 0.01);
+  const same = (await listSongs()).find((o) => o.name === s.name && o.notes.length === s.notes.length && Math.abs(o.duration - length) < 0.01);
   if (same) { s.score = same.score; s.id = same.id; }
-  else s.id = await saveSong({ name: s.name, date: Date.now(), duration: length, notes: s.notes, mic: false, instrument: s.instrument }, s.sound);
+  else s.id = await saveSong({ name: s.name, date: Date.now(), duration: length, notes: s.notes, mic: false }, s.sound);
   s.saved = true;
   if (song === s) { saveBtn.hidden = true; exportBtn.hidden = false; }
   syncNow();
@@ -485,9 +485,8 @@ async function deliver(blob, title, extension) {
 let exported = null;
 function openExport(s, manage = false) { // manage : depuis la liste, on peut aussi renommer et supprimer
   exported = s;
-  $('move').hidden = $('convert').hidden = $('rename').hidden = $('remove').hidden = !manage;
-  $('convert').textContent = s.instrument === 'guitar' ? 'Passer au piano' : 'Passer à la guitare';
-  $('toscore').textContent = s.instrument === 'guitar' ? 'Tablature à imprimer' : 'Partition à imprimer';
+  $('move').hidden = $('rename').hidden = $('remove').hidden = !manage;
+  $('toscore').textContent = onGuitar() ? 'Tablature à imprimer' : 'Partition à imprimer';
   $('exporttitle').textContent = s.name;
   $('exportbox').showModal();
 }
@@ -517,16 +516,10 @@ function askDelete(title, text, action) {
   };
   $('delbox').showModal();
 }
-$('convert').addEventListener('click', async () => {
-  const s = exported;
-  $('exportbox').close();
-  try { await updateSong(s.id, { instrument: s.instrument === 'guitar' ? 'piano' : 'guitar' }); } catch (e) { libraryError(e); return; }
-  libraryChanged();
-});
 $('exportclose').addEventListener('click', () => $('exportbox').close());
 $('tomidi').addEventListener('click', () => {
   $('exportbox').close();
-  deliver(new Blob([writeMidi(exported.notes, exported.name, exported.instrument === 'guitar' ? 25 : 0)], { type: 'audio/midi' }), exported.name, 'mid');
+  deliver(new Blob([writeMidi(exported.notes, exported.name, onGuitar() ? 25 : 0)], { type: 'audio/midi' }), exported.name, 'mid');
 });
 $('toscore').addEventListener('click', () => { $('exportbox').close(); openScore(exported); });
 
@@ -536,7 +529,7 @@ const meterSel = $('meter'), speedSel = $('speed');
 let scoreWorker = null, scoreJob = 0, scored = null, pdf = null;
 
 function openScore(s) {
-  scored = { id: s.id, name: s.name, notes: s.notes, guitar: s.instrument === 'guitar', options: { meter: 'auto', speed: 1, shift: 0, ...s.score }, from: s };
+  scored = { id: s.id, name: s.name, notes: s.notes, guitar: onGuitar(), options: { meter: 'auto', speed: 1, shift: 0, ...s.score }, from: s };
   meterSel.value = scored.options.meter;
   speedSel.value = String(scored.options.speed);
   $('scoretitle').textContent = s.name;
@@ -679,7 +672,7 @@ function drawList() {
   }), ...shown.map((s) => {
     const day = new Date(s.date).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
     const where = !folder && s.folder ? `${s.folder} · ` : '';
-    const openBtn = el('button', { className: 'song' }, el('b', { textContent: s.name }), el('span', { textContent: `${where}${day} · ${clock(s.duration)}${s.instrument === 'guitar' ? ' · Guitare' : ''}` }));
+    const openBtn = el('button', { className: 'song' }, el('b', { textContent: s.name }), el('span', { textContent: `${where}${day} · ${clock(s.duration)}` }));
     openBtn.onclick = () => openSaved(s);
     const more = el('button', { className: 'more', textContent: '⋯' });
     more.setAttribute('aria-label', `Options de ${s.name}`);

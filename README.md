@@ -30,7 +30,7 @@ Mesure sur 8 extraits de 40 s de vrais enregistrements (jeu de test MAESTRO), so
 
 ## Guitare
 
-Le choix fait à l'accueil s'applique aux nouveaux morceaux ; chacun garde ensuite son instrument, modifiable dans ses options (« Passer à la guitare »).
+Le choix fait à l'accueil s'applique à tous les morceaux, nouveaux ou enregistrés : le même s'ouvre au clavier ou en tablature.
 `src/tab.js` choisit la corde et la case de chaque note (accordage standard, sans capodastre) : la suite de doigtés la plus confortable pour la main. Les notes hors de l'étendue de la guitare changent d'octave, celles qu'aucun doigté ne permet sont retirées.
 
 Transkun, entraîné sur du piano, reconnaît aussi la guitare. Mesure sur 12 extraits de 24 s composés avec de vraies notes de guitare folk et nylon, son de micro de téléphone simulé, à 50 ms près :
