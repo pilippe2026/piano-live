@@ -10,17 +10,30 @@
 <link rel="icon" href="assets/icon-192.png">
 <link rel="apple-touch-icon" href="assets/icon-192.png">
 <title>Piano Live</title>
+<script>try { document.documentElement.dataset.world = localStorage.getItem('pl-univers') || 'nuit'; } catch (_) {}</script>
 <style>
   @font-face { font-family: 'Outfit'; font-weight: 500; font-display: swap;
                src: url(assets/fonts/outfit-latin-500-normal.woff2) format('woff2'); }
-  :root { --night: #0d1127; --accent: #8b8dff; --ink: #eef1ff;
+  /* Un jeu de couleurs par univers ; décor et notes dans src/worlds.js */
+  :root { --night: #0d1127; --accent: #8b8dff; --ink: #eef1ff; --text: #c9d1f5; --muted: #a9b2dc;
+          --soft: #262b45; --button: #2d3459; --panel: #1a2040; --line: #343a5c; --edge: #4a5384;
+          --grad: linear-gradient(135deg, #3fd0ff, #8b8dff 50%, #ff8fb8); --ongrad: #10142c;
+          --seek: linear-gradient(90deg, #3fd0ff, #ff8fb8); --glow: #7f9bff80; color-scheme: dark;
           --left: env(safe-area-inset-left, 0px); --right: env(safe-area-inset-right, 0px); }
+  :root[data-world="pluie"] { --night: #dfe9e8; --accent: #0a747e; --ink: #10333d; --text: #2b525c; --muted: #3a5f68;
+          --soft: #f6faf9; --button: #dbe8e7; --panel: #f6faf9; --line: #b3cbcc; --edge: #7fa3a8;
+          --grad: linear-gradient(160deg, #1c8f98, #0e4a68); --ongrad: #fff;
+          --seek: linear-gradient(90deg, #0e4a68, #0a747e); --glow: #0e4a6855; color-scheme: light; }
+  :root[data-world="lanternes"] { --night: #1d1030; --accent: #ffb04d; --ink: #fff1de; --text: #f3d3c0; --muted: #e6bfb4;
+          --soft: #43203f; --button: #5a2a49; --panel: #2f1636; --line: #6b3a55; --edge: #93566a;
+          --grad: radial-gradient(circle at 50% 55%, #fff0c4, #ffb347 55%, #f0592e); --ongrad: #3a0f14;
+          --seek: linear-gradient(90deg, #f0592e, #ffce7a); --glow: #ff8a3c99; }
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
   html, body { margin: 0; height: 100%; overflow: hidden; background: var(--night); color: var(--ink);
                font-family: system-ui, sans-serif; -webkit-user-select: none; user-select: none; }
   button { font: inherit; color: inherit; border: 0; cursor: pointer; touch-action: manipulation; }
-  :is(button, input):focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+  :is(button, input):focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
 
   /* Le clavier reste entre les encoches ; la nuit remplit les côtés. */
   #stage { position: fixed; top: 0; bottom: 0; left: var(--left); right: var(--right); }
@@ -29,32 +42,32 @@
   #top { position: fixed; top: 0; left: 0; right: 0;
          padding: calc(8px + env(safe-area-inset-top, 0px)) calc(12px + var(--right)) 8px calc(12px + var(--left));
          display: flex; align-items: center; gap: 12px; }
-  #top button { flex: none; height: 44px; min-width: 44px; border-radius: 22px; background: #262b45;
+  #top button { flex: none; height: 44px; min-width: 44px; border-radius: 22px; background: var(--soft);
                 display: grid; place-items: center; }
   #top svg { width: 20px; height: 20px; fill: currentColor; }
   #save, #export { padding: 0 14px; font-size: 14px; }
   #tools { align-items: center; }
   #tools .set { padding: 0 12px; font-size: 14px; line-height: 1.2; align-content: center; }
-  .set small { display: block; font-size: 11px; color: #a9b2dc; }
+  .set small { display: block; font-size: 11px; color: var(--muted); }
   #rate { min-width: 70px; } #sound { min-width: 76px; } #zoom { min-width: 72px; }
   #tools { display: flex; flex-wrap: wrap; gap: 8px; }
-  #top #play { width: 52px; height: 52px; border-radius: 26px; background: linear-gradient(135deg, #3fd0ff, #8b8dff 50%, #ff8fb8); color: #10142c; }
+  #top #play { width: 52px; height: 52px; border-radius: 26px; background: var(--grad); color: var(--ongrad); }
   #play svg { width: 24px; height: 24px; }
-  #next { flex: none; font-size: 14px; color: #c9d1f5; white-space: nowrap; }
+  #next { flex: none; font-size: 14px; color: var(--text); white-space: nowrap; }
   #next:empty { display: none; }
   #note { flex: 1 1 0; min-width: 0; height: 48px; font: 500 38px/48px 'Outfit', sans-serif; color: var(--ink);
           white-space: nowrap; overflow: hidden; }
   #mid { flex: 1 1 0; min-width: 0; font-size: 14px;
          display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
   #info { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  #time { padding-left: 10px; font-size: 13px; color: #c9d1f5; font-variant-numeric: tabular-nums; }
+  #time { padding-left: 10px; font-size: 13px; color: var(--text); font-variant-numeric: tabular-nums; }
   #seek { grid-column: 1 / -1; -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 26px; margin: 0;
           background: none; --p: 0%; }
   #seek::-webkit-slider-runnable-track { height: 4px; border-radius: 2px;
-          background: linear-gradient(90deg, #fff0 var(--p), #343a5c var(--p)), linear-gradient(90deg, #3fd0ff, #ff8fb8); }
+          background: linear-gradient(90deg, #fff0 var(--p), var(--line) var(--p)), var(--seek); }
   #seek::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; margin-top: -7px;
           border-radius: 50%; background: var(--accent); }
-  #seek::-moz-range-track { height: 4px; border-radius: 2px; background: #fff3; }
+  #seek::-moz-range-track { height: 4px; border-radius: 2px; background: var(--line); }
   #seek::-moz-range-progress { height: 4px; border-radius: 2px; background: var(--accent); }
   #seek::-moz-range-thumb { width: 18px; height: 18px; border: 0; border-radius: 50%; background: var(--accent); }
 
@@ -67,44 +80,53 @@
   #choices { display: flex; flex-direction: column; align-items: center; gap: 10px; }
   #more { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
   #brand { display: flex; flex-direction: column; align-items: center; }
-  #home #version { min-height: 44px; padding: 0 14px; font-size: 14px; color: #a9b2dc; }
-  #home #version.ready { min-height: 44px; border-radius: 22px; background: #2d3459; color: var(--ink); font-weight: 600; }
+  #home #version { min-height: 44px; padding: 0 14px; font-size: 14px; color: var(--muted); }
+  #home #version.ready { min-height: 44px; border-radius: 22px; background: var(--button); color: var(--ink); font-weight: 600; }
+  #worldpick { display: flex; align-items: center; gap: 2px; font-size: 14px; color: var(--muted); }
+  #worlds { display: flex; }
+  #worldname { width: 132px; text-align: left; }
+  #home #worlds button { width: 44px; height: 44px; padding: 9px; border-radius: 50%; }
+  #worlds button::before { content: ''; display: block; width: 26px; height: 26px; border-radius: 50%; }
+  #worlds [data-id="nuit"]::before { background: linear-gradient(135deg, #3fd0ff, #8b8dff 50%, #ff8fb8); }
+  #worlds [data-id="pluie"]::before { background: linear-gradient(160deg, #e9f3f1 20%, #1c8f98 60%, #0e4a68); }
+  #worlds [data-id="lanternes"]::before { background: radial-gradient(circle at 50% 60%, #fff0c4, #ffb347 45%, #d8402a); }
+  #worlds [aria-pressed="true"]::before { outline: 2px solid var(--ink); outline-offset: 3px; }
   #recent { width: min(340px, 86vw); }
-  #recent h2 { margin: 0 0 6px; font-size: 13px; font-weight: 400; color: #a9b2dc; }
+  #recent h2 { margin: 0 0 6px; font-size: 13px; font-weight: 400; color: var(--muted); }
   #recent .song { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 0 16px; margin-bottom: 8px;
-                  border-radius: 16px; background: #262b45; text-align: left; }
+                  border-radius: 16px; background: var(--soft); text-align: left; }
   #recent .song svg { flex: none; width: 16px; height: 16px; fill: var(--accent); }
   #recent .song b { flex: 1 1 0; min-width: 0; }
   #listen { font: 500 19px/1.2 'Outfit', sans-serif; }
   #listen svg { display: block; width: 92px; height: 92px; padding: 26px; margin: 0 auto 12px; border-radius: 50%;
-             background: linear-gradient(135deg, #3fd0ff, #8b8dff 50%, #ff8fb8); fill: #10142c; box-shadow: 0 0 50px #7f9bff80; }
-  #home #more button { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 16px; border-radius: 24px; background: #262b45; font-size: 15px; }
+             background: var(--grad); fill: var(--ongrad); box-shadow: 0 0 50px var(--glow); }
+  #home #more button { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 16px; border-radius: 24px; background: var(--soft); font-size: 15px; }
   #more svg { width: 18px; height: 18px; fill: var(--accent); }
-  #kinds { margin: 0; font-size: 13px; color: #a9b2dc; }
+  #kinds { margin: 0; font-size: 13px; color: var(--muted); }
   #work { width: min(300px, 80vw); display: grid; gap: 14px; justify-items: center; }
   #worktext { margin: 0; font-size: 17px; }
   #workbar { width: 100%; height: 6px; accent-color: var(--accent); }
   #home #finish { min-height: 48px; padding: 0 28px; border-radius: 24px; font: 500 18px 'Outfit', sans-serif;
-                  background: linear-gradient(135deg, #3fd0ff, #8b8dff 50%, #ff8fb8); color: #10142c; }
-  #cancel { min-height: 44px; border-radius: 22px; color: #c9d1f5; }
-  dialog { width: min(480px, calc(100vw - 32px)); border: 0; border-radius: 22px; padding: 20px; background: #1a2040; color: var(--ink); }
+                  background: var(--grad); color: var(--ongrad); }
+  #cancel { min-height: 44px; border-radius: 22px; color: var(--text); }
+  dialog { width: min(480px, calc(100vw - 32px)); border: 0; border-radius: 22px; padding: 20px; background: var(--panel); color: var(--ink); }
   dialog::backdrop { background: #060817b3; }
   dialog h2 { margin: 0 0 14px; font: 500 22px/1.2 'Outfit', sans-serif; }
-  dialog p { margin: 0 0 14px; font-size: 15px; line-height: 1.4; color: #c9d1f5; }
-  dialog button { min-height: 44px; padding: 0 16px; border-radius: 22px; background: #2d3459; font-size: 15px; }
-  dialog .main { background: linear-gradient(135deg, #3fd0ff, #8b8dff 50%, #ff8fb8); color: #10142c; font-weight: 600; }
+  dialog p { margin: 0 0 14px; font-size: 15px; line-height: 1.4; color: var(--text); }
+  dialog button { min-height: 44px; padding: 0 16px; border-radius: 22px; background: var(--button); font-size: 15px; }
+  dialog .main { background: var(--grad); color: var(--ongrad); font-weight: 600; }
   .row { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
-  #name, #famfield { width: 100%; height: 48px; margin: 0 0 14px; padding: 0 14px; border: 1px solid #4a5384; border-radius: 12px;
-          background: #0d1127; color: var(--ink); font: 16px system-ui, sans-serif; -webkit-user-select: text; user-select: text; }
+  #name, #famfield { width: 100%; height: 48px; margin: 0 0 14px; padding: 0 14px; border: 1px solid var(--edge); border-radius: 12px;
+          background: var(--night); color: var(--ink); font: 16px system-ui, sans-serif; -webkit-user-select: text; user-select: text; }
   #library { max-height: calc(100dvh - 32px); }
   #libhead { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
   #libhead h2 { margin: 0; }
-  #family { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; font-size: 14px; color: #c9d1f5; }
+  #family { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; font-size: 14px; color: var(--text); }
   #fambtn { flex: none; }
   #famcode { font: 500 24px/1.2 'Outfit', sans-serif; text-align: center; color: var(--ink); -webkit-user-select: text; user-select: text; }
   #songs { list-style: none; margin: 0; padding: 0; }
-  #songs li { display: flex; gap: 4px; padding: 8px 0; border-top: 1px solid #343a5c; }
-  #songs button { background: none; padding: 0 10px; font-size: 14px; color: #c9d1f5; }
+  #songs li { display: flex; gap: 4px; padding: 8px 0; border-top: 1px solid var(--line); }
+  #songs button { background: none; padding: 0 10px; font-size: 14px; color: var(--text); }
   #songs .more { flex: none; width: 48px; padding: 0; font-size: 22px; line-height: 1; }
   #songs .song { flex: 1 1 0; min-width: 0; text-align: left; }
   .song b, .song span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -119,9 +141,9 @@
   .line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   #scoretitle { flex: 1 1 0; min-width: 0; margin: 0; }
   #scorehead button { min-height: 40px; font-size: 14px; }
-  #scorehead select { height: 40px; padding: 0 8px; border: 0; border-radius: 12px; background: #2d3459; color: var(--ink); font: 16px system-ui, sans-serif; }
-  #scorehead label { color: #c9d1f5; }
-  #pages { flex: 1 1 0; min-height: 0; overflow: auto; -webkit-overflow-scrolling: touch; background: #0d1127;
+  #scorehead select { height: 40px; padding: 0 8px; border: 0; border-radius: 12px; background: var(--button); color: var(--ink); font: 16px system-ui, sans-serif; }
+  #scorehead label { color: var(--text); }
+  #pages { flex: 1 1 0; min-height: 0; overflow: auto; -webkit-overflow-scrolling: touch; background: var(--night);
            padding: 12px calc(12px + var(--right)) calc(12px + env(safe-area-inset-bottom, 0px)) calc(12px + var(--left)); }
   #pages img { display: block; width: 100%; max-width: 900px; height: auto; margin: 0 auto 12px; background: #fff; }
   #paper { display: none; }
@@ -171,6 +193,7 @@
   <div id="brand">
     <h1>Piano Live</h1>
     <button id="version" aria-live="polite"></button>
+    <div id="worldpick"><div id="worlds" role="group" aria-label="Univers"></div><span id="worldname"></span></div>
   </div>
   <div id="choices">
     <button id="listen"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 1a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3zM4 9v1a6 6 0 0 0 5 5.9V19h2v-3.1A6 6 0 0 0 16 10V9h-2v1a4 4 0 0 1-8 0V9z"/></svg>Écouter</button>

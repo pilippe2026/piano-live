@@ -92,6 +92,7 @@ Ils tournent aussi à chaque envoi sur GitHub (onglet « Actions »).
 - `src/transcribe.js` : fichier audio ou micro vers notes, puis reconnaissance des accords
 - `src/engine.js`, `src/ai-worker.js` : calculs autour du modèle, exécutés dans un fil séparé
 - `src/piano.js` : géométrie et dessin du clavier et des notes
+- `src/worlds.js` : univers visuels (nuit, pluie, lanternes) ; leurs couleurs de boutons sont dans `index.html`
 - `src/app.js` : micro, lecture, boucle d'affichage
 
 ## Nouvelle version
