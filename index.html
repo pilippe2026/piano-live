@@ -32,7 +32,7 @@
   #top button { flex: none; height: 44px; min-width: 44px; border-radius: 22px; background: #262b45;
                 display: grid; place-items: center; }
   #top svg { width: 20px; height: 20px; fill: currentColor; }
-  #zoom, #rate, #sound, #save { padding: 0 14px; font-size: 14px; }
+  #zoom, #rate, #sound, #save, #midi { padding: 0 14px; font-size: 14px; }
   #rate { min-width: 68px; } #sound { min-width: 82px; }
   #tools { display: flex; flex-wrap: wrap; gap: 8px; }
   #top #save { background: linear-gradient(135deg, #3fd0ff, #8b8dff 50%, #ff8fb8); color: #10142c; font-weight: 600; }
@@ -151,6 +151,7 @@
     <button id="rate"></button>
     <button id="sound"></button>
     <button id="save" aria-label="Enregistrer le morceau"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M9 2h2v7.2l2.6-2.6L15 8l-5 5-5-5 1.4-1.4L9 9.2zM3 14h2v2h10v-2h2v4H3z"/></svg><span>Enregistrer</span></button>
+    <button id="midi" aria-label="Exporter en MIDI">MIDI</button>
   </div>
 </header>
 

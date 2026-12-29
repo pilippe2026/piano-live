@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { midiToName, midiToKey } from '../src/names.js';
-import { parseMidi } from '../src/midi.js';
+import { parseMidi, writeMidi } from '../src/midi.js';
 import { keyGeometry, isBlack, viewFor, FULL_VIEW, FIRST, LAST } from '../src/piano.js';
 
 // --- Noms et numéros de touche ---
@@ -148,4 +148,14 @@ console.log('Tous les tests passent.');
   assert.equal(pick(69, 88).rate, 1);
   assert.ok(pick(60, 30).gain < pick(60, 60).gain);
   console.log('Son du piano OK');
+}
+
+// Export MIDI : relu, le fichier redonne les mêmes notes, même répétées sans silence
+{
+  const notes = [{ midi: 60, start: 0.15, end: 1, velocity: 77.4 }, { midi: 60, start: 1, end: 1.5, velocity: 40 },
+    { midi: 21, start: 200, end: 230.25, velocity: 127 }, { midi: 108, start: 200, end: 201, velocity: 0.2 }];
+  const back = parseMidi(writeMidi(notes, 'Été à la mer').buffer);
+  const key = (n) => [n.midi, n.start.toFixed(2), n.end.toFixed(2), Math.max(1, Math.round(n.velocity))].join();
+  assert.deepEqual(back.map(key).sort(), notes.map(key).sort());
+  console.log('Export MIDI OK');
 }
