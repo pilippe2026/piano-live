@@ -7,12 +7,11 @@ Application web installable (PWA), hébergée gratuitement sur GitHub Pages, san
 
 | Mode | Principe |
 |---|---|
-| Écouter une musique | Le micro écoute une musique jouée dans la pièce, puis ses notes et accords s'affichent, prêts à jouer |
+| Écouter | Le micro écoute une musique jouée dans la pièce ou votre piano, puis ses notes et accords s'affichent, prêts à jouer |
 | Ouvrir un fichier (MP3, M4A, WAV, MIDI) | Même résultat à partir d'un fichier, avec le son d'origine ou un son de piano |
-| Jouer en direct | On joue, on touche « J'ai fini de jouer », puis ses notes s'affichent. Même moteur que l'écoute d'une musique |
 | Mes morceaux | Les morceaux enregistrés sur l'appareil : ouvrir, renommer, exporter en partition (PDF) ou en MIDI, supprimer |
 
-Les morceaux se lisent avec pause, retour de 5 s et vitesse 100 / 75 / 50 %.
+Les morceaux se lisent avec pause, retour de 5 s et vitesse 100 / 75 / 50 %. Toucher les notes lance la lecture ou la met en pause (espace et flèche gauche sur ordinateur).
 
 ## Reconnaissance des notes
 
@@ -74,6 +73,7 @@ Ils tournent aussi à chaque envoi sur GitHub (onglet « Actions »).
 - `src/names.js` : noms des notes et numéros de touche
 - `src/sound.js` : son du piano
 - `src/rhythm.js`, `src/score.js`, `src/score-worker.js`, `src/pdf.js` : partition
+- `src/version.js` : version affichée et mises à jour
 - `src/store.js` : morceaux enregistrés sur l'appareil (IndexedDB)
 - `src/midi.js` : lecture et écriture de fichiers MIDI
 - `src/transcribe.js` : fichier audio ou micro vers notes, puis reconnaissance des accords
@@ -83,7 +83,8 @@ Ils tournent aussi à chaque envoi sur GitHub (onglet « Actions »).
 
 ## Nouvelle version
 
-Changer le nom du cache dans `sw.js` (`CACHE`), sinon les appareils gardent l'ancienne version.
+Changer `VERSION` dans `src/version.js` et le nom du cache dans `sw.js` (`CACHE`), sinon les appareils gardent l'ancienne version. Un test vérifie que les deux vont ensemble.
+L'accueil affiche la version et la compare à celle en ligne. Une nouvelle version s'installe seule ; l'écran se recharge si personne ne s'en sert, sinon un bouton le propose.
 
 ## Limites connues
 

@@ -32,10 +32,14 @@
   #top button { flex: none; height: 44px; min-width: 44px; border-radius: 22px; background: #262b45;
                 display: grid; place-items: center; }
   #top svg { width: 20px; height: 20px; fill: currentColor; }
-  #zoom, #rate, #sound, #save, #export { padding: 0 14px; font-size: 14px; }
-  #rate { min-width: 68px; } #sound { min-width: 82px; }
+  #save, #export { padding: 0 14px; font-size: 14px; }
+  #tools { align-items: center; }
+  #tools .set { padding: 0 12px; font-size: 14px; line-height: 1.2; align-content: center; }
+  .set small { display: block; font-size: 11px; color: #a9b2dc; }
+  #rate { min-width: 70px; } #sound { min-width: 76px; } #zoom { min-width: 72px; }
   #tools { display: flex; flex-wrap: wrap; gap: 8px; }
-  #top #save { background: linear-gradient(135deg, #3fd0ff, #8b8dff 50%, #ff8fb8); color: #10142c; font-weight: 600; }
+  #top #play { width: 52px; height: 52px; border-radius: 26px; background: linear-gradient(135deg, #3fd0ff, #8b8dff 50%, #ff8fb8); color: #10142c; }
+  #play svg { width: 24px; height: 24px; }
   #next { flex: none; font-size: 14px; color: #c9d1f5; white-space: nowrap; }
   #next:empty { display: none; }
   #note { flex: 1 1 0; min-width: 0; height: 48px; font: 500 38px/48px 'Outfit', sans-serif; color: var(--ink);
@@ -43,6 +47,7 @@
   #mid { flex: 1 1 0; min-width: 0; font-size: 14px;
          display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
   #info { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #time { padding-left: 10px; font-size: 13px; color: #c9d1f5; font-variant-numeric: tabular-nums; }
   #seek { grid-column: 1 / -1; -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 26px; margin: 0;
           background: none; --p: 0%; }
   #seek::-webkit-slider-runnable-track { height: 4px; border-radius: 2px;
@@ -60,11 +65,21 @@
   h1 { margin: 0; font: 500 34px/1.1 'Outfit', sans-serif; }
   #home button { background: none; padding: 0 20px; }
   #choices { display: flex; flex-direction: column; align-items: center; gap: 10px; }
-  #more { display: flex; flex-wrap: wrap; justify-content: center; }
+  #more { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+  #brand { display: flex; flex-direction: column; align-items: center; }
+  #home #version { min-height: 44px; padding: 0 14px; font-size: 14px; color: #a9b2dc; }
+  #home #version.ready { min-height: 44px; border-radius: 22px; background: #2d3459; color: var(--ink); font-weight: 600; }
+  #recent { width: min(340px, 86vw); }
+  #recent h2 { margin: 0 0 6px; font-size: 13px; font-weight: 400; color: #a9b2dc; }
+  #recent .song { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 0 16px; margin-bottom: 8px;
+                  border-radius: 16px; background: #262b45; text-align: left; }
+  #recent .song svg { flex: none; width: 16px; height: 16px; fill: var(--accent); }
+  #recent .song b { flex: 1 1 0; min-width: 0; }
   #listen { font: 500 19px/1.2 'Outfit', sans-serif; }
   #listen svg { display: block; width: 92px; height: 92px; padding: 26px; margin: 0 auto 12px; border-radius: 50%;
              background: linear-gradient(135deg, #3fd0ff, #8b8dff 50%, #ff8fb8); fill: #10142c; box-shadow: 0 0 50px #7f9bff80; }
-  #more button { min-height: 44px; border-radius: 22px; font-size: 16px; color: #c9d1f5; }
+  #home #more button { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 16px; border-radius: 24px; background: #262b45; font-size: 15px; }
+  #more svg { width: 18px; height: 18px; fill: var(--accent); }
   #kinds { margin: 0; font-size: 13px; color: #a9b2dc; }
   #work { width: min(300px, 80vw); display: grid; gap: 14px; justify-items: center; }
   #worktext { margin: 0; font-size: 17px; }
@@ -85,9 +100,10 @@
   #libhead { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
   #libhead h2 { margin: 0; }
   #songs { list-style: none; margin: 0; padding: 0; }
-  #songs li { display: flex; flex-wrap: wrap; gap: 4px; padding: 8px 0; border-top: 1px solid #343a5c; }
+  #songs li { display: flex; gap: 4px; padding: 8px 0; border-top: 1px solid #343a5c; }
   #songs button { background: none; padding: 0 10px; font-size: 14px; color: #c9d1f5; }
-  #songs .song { flex: 1 1 220px; min-width: 0; text-align: left; }
+  #songs .more { flex: none; width: 48px; padding: 0; font-size: 22px; line-height: 1; }
+  #songs .song { flex: 1 1 0; min-width: 0; text-align: left; }
   .song b, .song span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .song b { font-size: 16px; font-weight: 600; color: var(--ink); } .song span { font-size: 13px; }
   .stack { display: grid; gap: 8px; }
@@ -119,20 +135,29 @@
 
   @media (orientation: landscape) {
     #save span { display: none; }
-    #top:has(#save:not([hidden])) #next { display: none; }
+    #next { display: none; }
+    #save, #export { order: 9; }
+    #brand { flex-direction: row; gap: 4px; }
   }
+  @media (orientation: landscape) and (max-height: 600px) {
+    #recent { display: none; }
+    #home { gap: 4px; }
+    #choices { gap: 6px; }
+    #listen svg { width: 76px; height: 76px; padding: 21px; margin-bottom: 6px; }
+    #exportbox .stack { grid-template-columns: 1fr 1fr; }
+  }
+  @media (orientation: portrait) and (max-height: 700px) { #recent { display: none; } }
   @media (orientation: portrait) {
     #save svg { display: none; }
     #tools { gap: 6px; }
-    #top #tools button { padding: 0 10px; }
-    #sound { min-width: 74px; } #rate { min-width: 60px; }
+    #tools .set { padding: 0 8px; }
     #nameform .main { flex: 1 1 100%; order: -1; }
     #top { flex-wrap: wrap; }
     #mid { order: 5; flex-basis: 100%; }
     #tools { order: 6; flex-basis: 100%; justify-content: center; }
     #home { bottom: 22%; }
-    #home { gap: 28px; }
-    #more { flex-direction: column; margin-top: 18px; }
+    #home { gap: 24px; }
+    #more, #recent { margin-top: 14px; }
   }
 </style>
 </head>
@@ -140,15 +165,18 @@
 <div id="stage"><canvas id="c"></canvas></div>
 
 <main id="home">
-  <h1>Piano Live</h1>
+  <div id="brand">
+    <h1>Piano Live</h1>
+    <button id="version" aria-live="polite"></button>
+  </div>
   <div id="choices">
-    <button id="listen"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 1a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3zM4 9v1a6 6 0 0 0 5 5.9V19h2v-3.1A6 6 0 0 0 16 10V9h-2v1a4 4 0 0 1-8 0V9z"/></svg>Écouter une musique</button>
-    <p id="kinds">Elle passe près du téléphone, vous obtenez ses notes</p>
+    <button id="listen"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 1a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3zM4 9v1a6 6 0 0 0 5 5.9V19h2v-3.1A6 6 0 0 0 16 10V9h-2v1a4 4 0 0 1-8 0V9z"/></svg>Écouter</button>
+    <p id="kinds">Une musique ou votre piano : vous obtenez les notes</p>
     <div id="more">
-      <button id="mic">Jouer en direct</button>
-      <button id="mine">Mes morceaux</button>
-      <button id="open">Ouvrir un fichier</button>
+      <button id="mine"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 3v9.3A3.2 3.2 0 1 0 9 15V7h6v3.3A3.2 3.2 0 1 0 17 13V3z"/></svg>Mes morceaux</button>
+      <button id="open"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 4h6l2 2h8v10H2z"/></svg>Ouvrir un fichier</button>
     </div>
+    <section id="recent" aria-labelledby="recenttitle" hidden><h2 id="recenttitle">Derniers morceaux</h2><div id="recentlist"></div></section>
   </div>
   <div id="work" hidden>
     <p id="worktext"></p>
@@ -166,22 +194,23 @@
   <div id="next"></div>
   <div id="mid">
     <div id="info"></div>
+    <div id="time"></div>
     <input id="seek" type="range" min="0" max="1" step="0.01" value="0" aria-label="Avancement du morceau">
   </div>
-  <button id="zoom"></button>
   <div id="tools">
     <button id="rewind" aria-label="Revenir 5 secondes en arrière"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4V.8L4.8 5 10 9.2V6a5.5 5.5 0 1 1-5.5 5.5h-2A7.5 7.5 0 1 0 10 4z"/></svg></button>
     <button id="play" aria-label="Lecture"><svg viewBox="0 0 20 20" aria-hidden="true"><path/></svg></button>
-    <button id="rate"></button>
-    <button id="sound"></button>
+    <button id="rate" class="set"></button>
+    <button id="sound" class="set"></button>
+    <button id="zoom" class="set"></button>
+  </div>
     <button id="save" aria-label="Enregistrer le morceau"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M9 2h2v7.2l2.6-2.6L15 8l-5 5-5-5 1.4-1.4L9 9.2zM3 14h2v2h10v-2h2v4H3z"/></svg><span>Enregistrer</span></button>
     <button id="export">Exporter</button>
-  </div>
 </header>
 
 <dialog id="library" aria-labelledby="libtitle">
   <div id="libhead"><h2 id="libtitle">Mes morceaux</h2><button id="libclose">Fermer</button></div>
-  <p id="empty" hidden>Aucun morceau pour l’instant. Jouez ou écoutez une musique, puis touchez « Enregistrer ».</p>
+  <p id="empty" hidden>Aucun morceau pour l’instant. Touchez « Écouter » à l’accueil, puis « Enregistrer ».</p>
   <ul id="songs"></ul>
   <p id="credit">Son du piano : <a href="https://archive.org/details/SalamanderGrandPianoV3" target="_blank" rel="noopener">Salamander Grand Piano</a> d’Alexander Holm, adapté, licence <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">CC BY 3.0</a>. Partitions gravées par <a href="https://www.verovio.org" target="_blank" rel="noopener">Verovio</a>, licence LGPL 3.0</p>
 </dialog>
@@ -204,6 +233,8 @@
   <div class="stack">
     <button id="toscore" class="main">Partition à imprimer</button>
     <button id="tomidi">Fichier MIDI</button>
+    <button id="rename">Renommer</button>
+    <button id="remove">Supprimer</button>
     <button id="exportclose">Annuler</button>
   </div>
 </dialog>
