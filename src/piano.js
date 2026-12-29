@@ -71,40 +71,101 @@ function tone(k, width, tones) {
 }
 
 // world : univers choisi (worlds.js). safeBottom : hauteur occupée par la barre d'accueil de l'iPhone, sous les repères.
-export function drawKeyboard(ctx, world, top, width, height, active, view, safeBottom = 0) {
+// Une touche jouée s'enfonce : sa face avant disparaît presque, et ses voisines lui font de l'ombre.
+function paintKeyboard(ctx, world, top, width, height, active, view, safeBottom) {
   const { keys: look, tones } = world;
   const keys = visibleKeys(view, width);
-  const bottom = top + height, bh = height * 0.6;
-  ctx.fillStyle = look.bed;
-  ctx.fillRect(0, top, width, height);
+  const unit = width / (view.x1 - view.x0);                 // largeur d'une touche blanche
+  const bottom = top + height - safeBottom * 0.55, long = bottom - top, bh = long * 0.62;
+  const lip = Math.min(13, long * 0.075), radius = Math.min(7, unit * 0.17), gap = Math.min(1.2, unit * 0.045);
   ctx.save();
   ctx.beginPath();
   ctx.rect(0, top, width, height);
   ctx.clip();
+  ctx.fillStyle = look.bed;
+  ctx.fillRect(0, top, width, height);
   ctx.textAlign = 'center';
+
+  const ivory = gradient(ctx, 0, top, 0, bottom, [[0, look.white[0]], [0.3, look.white[1]], [1, look.white[2]]]);
+  const bright = gradient(ctx, 0, bottom - lip - radius * 3, 0, bottom - lip, [[0, 'rgba(255,255,255,0)'], [1, 'rgba(255,255,255,.75)']]);
+  const sunk = gradient(ctx, 0, top, 0, top + long * 0.5, [[0, 'rgba(0,0,0,.4)'], [1, 'rgba(0,0,0,0)']]);
+  const side = Math.max(1, unit * 0.09);
   for (const k of keys) {
     if (k.black) continue;
-    const on = active.has(k.midi), gap = Math.min(1.5, k.w * 0.05);
-    ctx.fillStyle = on ? `rgb(${tone(k, width, tones)})` : look.white;
+    const on = active.has(k.midi), x = k.x + gap, w = k.w - 2 * gap, c = on && tone(k, width, tones);
+    const end = bottom - (on ? lip * 0.3 : lip);            // bord du dessus de la touche
+    ctx.fillStyle = on ? `rgb(${c})` : look.lip;            // face avant
+    roundRect(ctx, x, top, w, long, [0, 0, radius, radius]);
+    if (on) { ctx.fillStyle = 'rgba(0,0,0,.35)'; roundRect(ctx, x, top, w, long, [0, 0, radius, radius]); }
+    ctx.fillStyle = on ? `rgb(${c})` : ivory;
     ctx.shadowColor = ctx.fillStyle;
     ctx.shadowBlur = on ? look.glow : 0;
-    ctx.fillRect(k.x + gap, top, k.w - 2 * gap, height);
+    roundRect(ctx, x, top, w, end - top, [0, 0, radius, radius]);
     ctx.shadowBlur = 0;
-    if (k.midi % 12 === 0) { // repère sur chaque do
+    if (on) {
+      ctx.fillStyle = sunk;
+      ctx.fillRect(x, top, w, long * 0.5);
+      ctx.fillStyle = 'rgba(0,0,0,.22)';
+      ctx.fillRect(x, top, side, end - top - radius);
+      ctx.fillRect(x + w - side, top, side, end - top - radius);
+    } else {
+      ctx.fillStyle = 'rgba(255,255,255,.4)';               // arête éclairée à gauche, ombrée à droite
+      ctx.fillRect(x, top, side * 0.6, end - top - radius);
+      ctx.fillStyle = 'rgba(0,0,0,.09)';
+      ctx.fillRect(x + w - side, top, side, end - top - radius);
+      ctx.fillStyle = bright;
+      roundRect(ctx, x, end - radius * 3, w, radius * 3, [0, 0, radius, radius]);
+    }
+    if (k.midi % 12 === 0) {                                // repère sur chaque do
       ctx.fillStyle = on ? look.markOn : look.mark;
       ctx.font = `600 ${Math.min(12, k.w * 0.5)}px system-ui, sans-serif`;
-      ctx.fillText(`Do${k.midi / 12 - 1}`, k.x + k.w / 2, bottom - 12 - safeBottom);
+      ctx.fillText(`Do${k.midi / 12 - 1}`, k.x + k.w / 2, bottom - lip - 9 - safeBottom * 0.45);
     }
   }
+
+  // Touches noires : ombre portée, flancs, puis dessus bombé et brillant
   for (const k of keys) {
     if (!k.black) continue;
-    const r = Math.min(5, k.w / 4), edge = Math.min(2, k.w * 0.1);
-    ctx.fillStyle = look.bed;
-    roundRect(ctx, k.x - edge, top, k.w + 2 * edge, bh + edge * 1.4, [0, 0, r + 1, r + 1]);
-    ctx.fillStyle = active.has(k.midi) ? `rgb(${tone(k, width, tones)})` : look.black;
-    roundRect(ctx, k.x, top, k.w, bh, [0, 0, r, r]);
+    const on = active.has(k.midi), { x, w } = k, r = Math.min(5, w * 0.22);
+    const h = bh, slope = Math.min(12, bh * 0.1) * (on ? 0.45 : 1), edge = w * 0.13;
+    for (const [d, alpha] of on ? [[0.1, 0.22]] : [[0.34, 0.12], [0.24, 0.14], [0.12, 0.2]]) {
+      ctx.fillStyle = `rgba(0,0,0,${alpha})`;
+      roundRect(ctx, x + w * 0.05, top, w * (0.95 + d), h + w * d * 0.8, [0, 0, r * 1.5, r * 1.5]);
+    }
+    const c = on && tone(k, width, tones);
+    ctx.fillStyle = on ? `rgb(${c})` : look.black[2];
+    ctx.shadowColor = ctx.fillStyle;
+    ctx.shadowBlur = on ? look.glow * 0.6 : 0;
+    roundRect(ctx, x, top, w, h, [0, 0, r, r]);
+    ctx.shadowBlur = 0;
+    if (on) { ctx.fillStyle = 'rgba(0,0,0,.4)'; roundRect(ctx, x, top, w, h, [0, 0, r, r]); }
+    const tx = x + edge, tw = w - 2 * edge, th = h - slope;
+    ctx.fillStyle = on ? `rgb(${c})` : gradient(ctx, tx, 0, tx + tw, 0, [[0, look.black[0]], [0.28, look.black[1]], [1, look.black[1]]]);
+    roundRect(ctx, tx, top, tw, th, [0, 0, r, r]);
+    ctx.fillStyle = gradient(ctx, 0, top + th * 0.55, 0, top + th, [[0, 'rgba(255,255,255,0)'], [1, `rgba(255,255,255,${on ? 0.45 : 0.24})`]]);
+    roundRect(ctx, tx, top + th * 0.55, tw, th * 0.45, [0, 0, r, r]);
   }
+
+  // Ombre du couvercle, en haut des touches
+  ctx.fillStyle = gradient(ctx, 0, top, 0, top + long * 0.11, [[0, 'rgba(0,0,0,.55)'], [1, 'rgba(0,0,0,0)']]);
+  ctx.fillRect(0, top, width, long * 0.11);
   ctx.restore();
+}
+
+// Le clavier n'est repeint que si une touche, la vue ou l'univers change ; sinon la dernière image est recopiée.
+let painted = null, paintedKey = '';
+export function drawKeyboard(ctx, world, top, width, height, active, view, safeBottom = 0) {
+  const scale = ctx.getTransform().a;
+  const key = [world.id, width, height, safeBottom, scale, view.x0, view.x1, ...active].join();
+  if (key !== paintedKey) {
+    paintedKey = key;
+    painted ??= document.createElement('canvas');
+    painted.width = Math.round(width * scale); painted.height = Math.round(height * scale);
+    const c = painted.getContext('2d');
+    c.setTransform(scale, 0, 0, scale, 0, 0);
+    paintKeyboard(c, world, 0, width, height, active, view, safeBottom);
+  }
+  ctx.drawImage(painted, 0, top, width, height);
 }
 
 // Dessine les notes entre ceiling (bas du bandeau) et le clavier.
