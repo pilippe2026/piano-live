@@ -2,7 +2,7 @@
    Le code est mis en cache à l'installation de chaque version (nom de cache = version) puis servi tout de suite
    depuis l'appareil : l'application s'ouvre vite et marche hors ligne (le micro et les fichiers MIDI n'ont pas
    besoin du réseau). Une nouvelle version = un nouveau nom de cache : penser à changer CACHE à chaque version. */
-const CACHE = 'piano-live-v0.14';
+const CACHE = 'piano-live-v0.15';
 // Moteur de reconnaissance (environ 35 Mo en tout) : gardé d'une version à l'autre, chargé à la première
 // analyse. Changer ce nom seulement si un fichier de vendor/ort ou vendor/transkun change.
 const ENGINE = 'piano-live-moteur-1';

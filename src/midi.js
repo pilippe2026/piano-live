@@ -82,3 +82,28 @@ export function parseMidi(arrayBuffer) {
   }
   return notes.sort((x, y) => x.start - y.start);
 }
+
+// Notes -> fichier MIDI (format 0, piano, 120 à la noire). L'inverse de parseMidi.
+export function writeMidi(notes, name = '') {
+  const PPQ = 480, TICKS = PPQ * 2; // 120 à la noire : deux noires par seconde
+  const events = [];
+  for (const n of notes) {
+    const a = Math.round(Math.max(0, n.start) * TICKS), b = Math.max(a + 1, Math.round(n.end * TICKS));
+    const vel = Math.max(1, Math.min(127, Math.round(n.velocity ?? 64)));
+    events.push([a, 0x90, n.midi, vel], [b, 0x80, n.midi, 0]);
+  }
+  events.sort((x, y) => x[0] - y[0] || x[1] - y[1]); // au même instant, on relâche avant de rejouer
+  const varlen = (v) => {
+    const out = [v & 127];
+    while ((v >>= 7)) out.unshift((v & 127) | 128);
+    return out;
+  };
+  const title = new TextEncoder().encode(name);
+  const track = [0, 0xff, 3, ...varlen(title.length), ...title, 0, 0xff, 0x51, 3, 0x07, 0xa1, 0x20, 0, 0xc0, 0];
+  let last = 0;
+  for (const [t, ...bytes] of events) { track.push(...varlen(t - last), ...bytes); last = t; }
+  track.push(0, 0xff, 0x2f, 0);
+  const n = track.length;
+  return new Uint8Array([0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 0, 0, 1, PPQ >> 8, PPQ & 255,
+    0x4d, 0x54, 0x72, 0x6b, n >>> 24, (n >> 16) & 255, (n >> 8) & 255, n & 255, ...track]);
+}

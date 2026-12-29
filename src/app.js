@@ -1,5 +1,5 @@
 import { midiToName } from './names.js';
-import { parseMidi } from './midi.js';
+import { parseMidi, writeMidi } from './midi.js';
 import { decodeAudio, transcribe, listen, cancelJob, trimTake, findChords, MAX_MIN } from './transcribe.js';
 import { SR } from './engine.js';
 import { loadPiano, createOutput, playNote } from './sound.js';
@@ -14,7 +14,7 @@ const playBtn = $('play'), zoomBtn = $('zoom'), seek = $('seek');
 const fileInput = $('file'), work = $('work'), workText = $('worktext'), workBar = $('workbar');
 const choices = $('choices');
 const tools = $('tools'), rateBtn = $('rate'), soundBtn = $('sound');
-const noteLabel = $('note'), nextLabel = $('next'), info = $('info'), saveBtn = $('save');
+const noteLabel = $('note'), nextLabel = $('next'), info = $('info'), saveBtn = $('save'), midiBtn = $('midi');
 
 const PX_PER_SEC = 140;      // vitesse de défilement
 
@@ -173,6 +173,7 @@ function openSong(opened) {
   useOriginal = !!sound && !song.mic; // au micro, le piano enregistré sonne mieux que le téléphone
   soundBtn.hidden = !sound;
   saveBtn.hidden = !!song.saved;
+  midiBtn.hidden = !song.saved;
   preparePiano();
   setSoundLabel();
   setRate(1);
@@ -417,10 +418,24 @@ async function saveCurrent(leaving) {
     await saveSong({ name, date: Date.now(), duration, notes: s.notes, mic: !!s.mic }, s.sound);
     s.name = name; s.saved = true;
   });
-  if (answer === 'ok' && song === s) { saveBtn.hidden = true; setText(info, `« ${s.name} » est dans Mes morceaux`); }
+  if (answer === 'ok' && song === s) { saveBtn.hidden = true; midiBtn.hidden = false; setText(info, `« ${s.name} » est dans Mes morceaux`); }
   return answer !== '';
 }
 saveBtn.addEventListener('click', () => { if (playing || waiting) pause(); saveCurrent(false); });
+
+// Fichier MIDI du morceau : menu de partage sur téléphone, téléchargement ailleurs.
+async function exportMidi(s) {
+  const name = s.name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').replace(/^[. ]+|[. ]+$/g, '') || 'Morceau';
+  const file = new File([writeMidi(s.notes, s.name)], `${name}.mid`, { type: 'audio/midi' });
+  if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) {
+    try { await navigator.share({ files: [file] }); return; }
+    catch (e) { if (e.name === 'AbortError') return; console.error(e); } // refusé : on télécharge
+  }
+  const link = el('a', { href: URL.createObjectURL(file), download: file.name });
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+}
+midiBtn.addEventListener('click', () => { if (playing || waiting) pause(); exportMidi(song); });
 
 const el = (tag, props, ...children) => {
   const e = Object.assign(document.createElement(tag), props);
@@ -438,6 +453,9 @@ async function showList() {
     const rename = el('button', { textContent: 'Renommer' });
     rename.setAttribute('aria-label', `Renommer ${s.name}`);
     rename.onclick = async () => { await askName('Renommer le morceau', s.name, false, (name) => renameSong(s.id, name)); refreshList(); };
+    const midi = el('button', { textContent: 'Export MIDI' });
+    midi.setAttribute('aria-label', `Exporter ${s.name} en MIDI`);
+    midi.onclick = () => exportMidi(s);
     const remove = el('button', { textContent: 'Supprimer' });
     remove.setAttribute('aria-label', `Supprimer ${s.name}`);
     remove.onclick = () => {
@@ -449,7 +467,7 @@ async function showList() {
       };
       $('delbox').showModal();
     };
-    return el('li', {}, openBtn, rename, remove);
+    return el('li', {}, openBtn, rename, midi, remove);
   }));
 }
 function libraryError(e) {

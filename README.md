@@ -10,7 +10,7 @@ Application web installable (PWA), hébergée gratuitement sur GitHub Pages, san
 | Écouter une musique | Le micro écoute une musique jouée dans la pièce, puis ses notes et accords s'affichent, prêts à jouer |
 | Ouvrir un fichier (MP3, M4A, WAV, MIDI) | Même résultat à partir d'un fichier, avec le son d'origine ou un son de piano |
 | Jouer en direct | On joue, on touche « J'ai fini de jouer », puis ses notes s'affichent. Même moteur que l'écoute d'une musique |
-| Mes morceaux | Les morceaux enregistrés sur l'appareil : ouvrir, renommer, supprimer |
+| Mes morceaux | Les morceaux enregistrés sur l'appareil : ouvrir, renommer, exporter en MIDI, supprimer |
 
 Les morceaux se lisent avec pause, retour de 5 s et vitesse 100 / 75 / 50 %.
 
@@ -67,7 +67,7 @@ Ils tournent aussi à chaque envoi sur GitHub (onglet « Actions »).
 - `src/names.js` : noms des notes et numéros de touche
 - `src/sound.js` : son du piano
 - `src/store.js` : morceaux enregistrés sur l'appareil (IndexedDB)
-- `src/midi.js` : lecteur de fichiers MIDI
+- `src/midi.js` : lecture et écriture de fichiers MIDI
 - `src/transcribe.js` : fichier audio ou micro vers notes, puis reconnaissance des accords
 - `src/engine.js`, `src/ai-worker.js` : calculs autour du modèle, exécutés dans un fil séparé
 - `src/piano.js` : géométrie et dessin du clavier et des notes
