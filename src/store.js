@@ -1,5 +1,5 @@
 // Morceaux enregistrés sur l'appareil (IndexedDB). L'envoi à la famille est dans family.js.
-// « songs » : { id, name, date, duration, notes, mic, score, folder } et, pour le partage :
+// « songs » : { id, name, date, duration, notes, mic, score, folder, opened (dernière ouverture sur cet appareil) } et, pour le partage :
 // uid (le même sur tous les appareils), todo et soundTodo (à envoyer), edit (compte les changements),
 // remoteSound (son disponible en ligne), deleted (supprimé ici, pas encore ailleurs). « sounds » : le son d'origine, rangé à part
 // pour que la liste s'ouvre sans le charger.
@@ -48,6 +48,8 @@ const edit = (id, change) => run('readwrite', (songs) => {
 });
 // Change une partie d'un morceau : son nom, ou ses réglages de partition.
 export const updateSong = (id, change) => edit(id, (s) => ({ ...s, ...change, todo: true, edit: (s.edit || 0) + 1 }));
+// Retient quand un morceau a été ouvert sur cet appareil. Rien n'est à envoyer à la famille.
+export const markOpened = (id) => edit(id, (s) => (s.deleted ? s : { ...s, opened: Date.now() }));
 // Range des morceaux dans un dossier ('' : aucun), tous ou aucun.
 export const moveSongs = (ids, folder) => run('readwrite', (songs) => {
   for (const id of ids) songs.get(id).onsuccess = (e) => {

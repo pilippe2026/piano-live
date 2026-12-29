@@ -2,7 +2,9 @@
 // Tout mouvement se calcule à partir de l'heure du morceau : il s'arrête en pause et suit le curseur.
 //   tones  couleur des notes, des graves (à gauche) aux aigus (à droite)
 //   note   dessine une note k = { x, w, cx, yTop, h, c (couleur « r,v,b »), on (jouée), label, start (y du début) }
-//   tab, neck  couleur des lignes de la tablature (« r,v,b »), et du manche de la guitare
+//   keys   clavier : bed (fond), white (du haut au bord de la touche), lip (face avant), black (reflet, dessus, face avant)
+//   tab    lignes de la tablature (« r,v,b ») ; tag : étiquette du nom des cordes
+//   neck   manche : wood (bord, milieu), grain (veines), head (tête), fret (ombre, reflet), string, pearl (repères), number
 //   sky    derrière les notes ; air : devant les notes ; over : par-dessus le clavier
 // air et over reçoivent les notes jouées depuis peu : { cx, w, c, n }
 
@@ -47,8 +49,9 @@ function hills(ctx, W, H, y, amp, seed, color) {
 const nuit = {
   id: 'nuit', name: 'Nuit lumineuse', bar: '#0d1127',
   tones: [[63, 208, 255], [139, 141, 255], [255, 143, 184]],
-  keys: { bed: '#080a18', white: '#434d80', black: '#141935', mark: '#d5dcfa', markOn: '#10142c', glow: 50 },
-  tab: '201,209,245', neck: { wood: '#1a2042', fret: '#4a5590', string: '#c3cbf0', number: '#a9b2dc' },
+  keys: { bed: '#080a18', white: ['#8b95c2', '#cfd6ef', '#e6eafa'], lip: '#8d97c4', black: ['#5a659c', '#1b2145', '#0a0d20'], mark: '#4a548a', markOn: '#10142c', glow: 50 },
+  tab: '201,209,245', tag: '#1a2042',
+  neck: { wood: ['#1c1420', '#46323b'], grain: '12,6,16', head: '#191222', fret: ['#5d6382', '#e8ecff'], string: ['#8d94b8', '#f2f4ff'], pearl: ['#f4f3ff', '#a9b0d6'], number: '#a9b2dc' },
   backdrop(ctx, W, H) {
     ctx.fillStyle = gradient(ctx, 0, 0, 0, H, [[0, '#0d1127'], [1, '#1c2350']]);
     ctx.fillRect(0, 0, W, H);
@@ -69,8 +72,9 @@ const nuit = {
 const pluie = {
   id: 'pluie', name: 'Matin de pluie', bar: '#dfe9e8',
   tones: [[14, 74, 104], [10, 116, 126], [78, 92, 176]],
-  keys: { bed: '#8fb0b3', white: '#f3f8f6', black: '#24454f', mark: '#3c626b', markOn: '#ffffff', glow: 0 },
-  tab: '16,51,61', neck: { wood: '#f3f8f6', fret: '#a9c3c5', string: '#2b525c', number: '#10333d' },
+  keys: { bed: '#8fb0b3', white: ['#c3d2d1', '#f3f8f6', '#ffffff'], lip: '#a9bfc0', black: ['#5d7f88', '#20404a', '#0f262d'], mark: '#3c626b', markOn: '#ffffff', glow: 0 },
+  tab: '16,51,61', tag: '#f3f8f6',
+  neck: { wood: ['#b98f5e', '#e6c898'], grain: '120,78,38', head: '#a87f50', fret: ['#7d8587', '#ffffff'], string: ['#5c6668', '#e9eeee'], pearl: ['#5a4030', '#33231a'], number: '#10333d' },
   backdrop(ctx, W, H) {
     ctx.fillStyle = gradient(ctx, 0, 0, 0, H, [[0, '#dfe9e8'], [0.6, '#d3e2e1'], [1, '#b4cfd0']]);
     ctx.fillRect(0, 0, W, H);
@@ -166,8 +170,9 @@ const pluie = {
 const lanternes = {
   id: 'lanternes', name: 'Fête des lanternes', bar: '#1d1030',
   tones: [[232, 62, 44], [247, 148, 44], [255, 206, 122]],
-  keys: { bed: '#12060f', white: '#6d2a33', black: '#200d1a', mark: '#ffd9ae', markOn: '#3a0f14', glow: 40 },
-  tab: '255,225,195', neck: { wood: '#4a1c28', fret: '#8d4a4a', string: '#ffd9ae', number: '#ffd9ae' },
+  keys: { bed: '#12060f', white: ['#b98a68', '#f0d3ab', '#fff0d6'], lip: '#b98a62', black: ['#8a5148', '#2c1118', '#12060b'], mark: '#7a4030', markOn: '#3a0f14', glow: 40 },
+  tab: '255,225,195', tag: '#4a1c28',
+  neck: { wood: ['#2a0f10', '#63301f'], grain: '24,6,6', head: '#220b10', fret: ['#7d5a3c', '#ffe3b5'], string: ['#a98660', '#fff0d8'], pearl: ['#fff3dc', '#d3a878'], number: '#ffd9ae' },
   backdrop(ctx, W, H) {
     ctx.fillStyle = gradient(ctx, 0, 0, 0, H, [[0, '#1d1030'], [0.42, '#4a1d48'], [0.72, '#96383f'], [0.86, '#c95f38']]);
     ctx.fillRect(0, 0, W, H);

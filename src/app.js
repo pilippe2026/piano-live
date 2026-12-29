@@ -3,7 +3,7 @@ import { parseMidi, writeMidi } from './midi.js';
 import { decodeAudio, transcribe, listen, cancelJob, trimTake, findChords, MAX_MIN } from './transcribe.js';
 import { SR } from './engine.js';
 import { SOUNDS, strum, loadSound, createOutput, playNote } from './sound.js';
-import { saveSong, listSongs, getSound, updateSong, moveSongs, deleteSong } from './store.js';
+import { saveSong, listSongs, getSound, updateSong, markOpened, moveSongs, deleteSong } from './store.js';
 import { familyCode, showCode, readCode, serverState, createFamily, joinFamily, leaveFamily, sync } from './family.js';
 import { foldersOf, matches, sameName } from './folders.js';
 import { makePdf } from './pdf.js';
@@ -480,6 +480,7 @@ async function saveCurrent(leaving) {
   const answer = await askName(leaving ? 'Enregistrer ce morceau ?' : 'Enregistrer le morceau', s.name, leaving, async (name) => {
     s.id = await saveSong({ name, date: Date.now(), duration, notes: s.notes, mic: !!s.mic }, s.sound);
     s.name = name; s.saved = true;
+    refreshRecent();
     syncNow();
   });
   if (answer === 'ok' && song === s) { saveBtn.hidden = true; exportBtn.hidden = false; setText(info, `« ${s.name} » est dans Mes morceaux`); }
@@ -489,9 +490,10 @@ async function saveCurrent(leaving) {
 async function keepOpened() {
   const s = song, length = duration;
   const same = (await listSongs()).find((o) => o.name === s.name && o.notes.length === s.notes.length && Math.abs(o.duration - length) < 0.01);
-  if (same) { s.score = same.score; s.id = same.id; }
+  if (same) { s.score = same.score; s.id = same.id; await markOpened(s.id); }
   else s.id = await saveSong({ name: s.name, date: Date.now(), duration: length, notes: s.notes, mic: false }, s.sound);
   s.saved = true;
+  refreshRecent();
   if (song === s) { saveBtn.hidden = true; exportBtn.hidden = false; }
   syncNow();
 }
@@ -803,9 +805,12 @@ $('folderadd').addEventListener('click', () => {
 });
 $('pickcancel').addEventListener('click', () => $('pickbox').close());
 
-// Les deux derniers morceaux, à un appui de l'accueil
+// Les deux derniers morceaux ouverts ou ajoutés, à un appui de l'accueil
+let recentTurn = 0;
 async function showRecent() {
-  const songs = (await listSongs()).slice(0, 2);
+  const turn = ++recentTurn, last = (s) => Math.max(s.date, s.opened || 0);
+  const songs = (await listSongs()).sort((a, b) => last(b) - last(a)).slice(0, 2);
+  if (turn !== recentTurn) return; // une demande plus récente est en cours
   $('recent').hidden = !songs.length;
   $('recentlist').replaceChildren(...songs.map((s) => {
     const b = el('button', { className: 'song' });
@@ -831,6 +836,7 @@ async function openSaved(s) {
     library.close();
     stopAll();
     openSong({ ...s, sound: sound || null, saved: true });
+    markOpened(s.id).then(refreshRecent).catch(console.error);
   } catch (e) { if (!library.open) library.showModal(); libraryError(e); }
 }
 $('mine').addEventListener('click', () => { searchInput.value = ''; library.showModal(); refreshList(); showFamily(); syncNow(); });
