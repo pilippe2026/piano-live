@@ -1,0 +1,10 @@
+{
+  // Le nom fait partie de l'adresse que l'application appelle (SERVER dans src/family.js) : ne pas le changer.
+  "name": "piano-live-famille",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  // Le bouton « Deploy to Cloudflare » crée la base et le stockage, puis remplace ces identifiants.
+  "d1_databases": [{ "binding": "DB", "database_name": "piano-live-famille", "database_id": "00000000-0000-0000-0000-000000000000" }],
+  "kv_namespaces": [{ "binding": "SOUNDS", "id": "00000000000000000000000000000000" }]
+}
