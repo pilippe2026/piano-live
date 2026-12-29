@@ -2,7 +2,7 @@ import { midiToName } from './names.js';
 import { parseMidi, writeMidi } from './midi.js';
 import { decodeAudio, transcribe, listen, cancelJob, trimTake, findChords, MAX_MIN } from './transcribe.js';
 import { SR } from './engine.js';
-import { loadPiano, createOutput, playNote } from './sound.js';
+import { loadSound, createOutput, playNote } from './sound.js';
 import { saveSong, listSongs, getSound, updateSong, moveSongs, deleteSong } from './store.js';
 import { familyCode, showCode, readCode, serverState, createFamily, joinFamily, leaveFamily, sync } from './family.js';
 import { foldersOf, matches, sameName } from './folders.js';
@@ -10,6 +10,8 @@ import { makePdf } from './pdf.js';
 import { VERSION, followUpdates } from './version.js';
 import { drawKeyboard, drawNotes, viewFor, FULL_VIEW, FIRST, LAST } from './piano.js';
 import { WORLDS } from './worlds.js';
+import { arrange } from './tab.js';
+import { drawTab, drawNeck, fretsFor } from './guitar.js';
 
 const canvas = document.getElementById('c');
 const ctx = canvas.getContext('2d');
@@ -20,6 +22,11 @@ const fileInput = $('file'), work = $('work'), workText = $('worktext'), workBar
 const choices = $('choices');
 const tools = $('tools'), rateBtn = $('rate'), soundBtn = $('sound');
 const noteLabel = $('note'), nextLabel = $('next'), info = $('info'), saveBtn = $('save'), exportBtn = $('export');
+
+// Instrument choisi à l'accueil. Un morceau garde le sien.
+let instrument = 'piano';
+try { if (localStorage.getItem('pl-instrument') === 'guitar') instrument = 'guitar'; } catch (_) {}
+const onGuitar = () => (song ? song.instrument : instrument) === 'guitar';
 
 const PX_PER_SEC = 140;      // vitesse de défilement
 
@@ -68,7 +75,7 @@ async function openFile(file) {
     const notes = isMidi ? parseMidi(data) : await analyse(data, cancelled);
     if (cancelled()) return;
     if (!notes.length) { stopAll(); showMessage('Aucune note trouvée dans ce fichier.'); return; }
-    openSong({ name: file.name.replace(/\.[^.]+$/, ''), notes, sound: isMidi ? null : file });
+    openSong({ name: file.name.replace(/\.[^.]+$/, ''), notes, sound: isMidi ? null : file, instrument });
     if (familyCode()) keepOpened().catch(console.error);
   } catch (e) {
     if (cancelled()) return;
@@ -138,9 +145,9 @@ async function finishListening() {
   try {
     const { notes, sound } = trimTake(await done);
     if (mine !== session) return;
-    if (!notes.length) { stopAll(); showMessage('Aucune note entendue. Rapprochez le téléphone du piano ou de la musique, puis réessayez.'); return; }
+    if (!notes.length) { stopAll(); showMessage('Aucune note entendue. Rapprochez le téléphone de l’instrument ou de la musique, puis réessayez.'); return; }
     const when = new Date().toLocaleString('fr-FR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
-    openSong({ name: `Morceau du ${when}`, notes, sound, mic: true });
+    openSong({ name: `Morceau du ${when}`, notes, sound, mic: true, instrument });
   } catch (e) {
     if (mine !== session) return;
     console.error(e); stopAll();
@@ -167,8 +174,9 @@ function showWork(p) {
 // sound : son d'origine à réécouter (Blob), ou null pour un fichier MIDI
 function openSong(opened) {
   song = opened;
-  const { notes, sound } = song;
-  songNotes = notes;
+  const { sound } = song;
+  const notes = songNotes = onGuitar() ? arrange(song.notes) : song.notes;
+  if (onGuitar()) frets = fretsFor(notes);
   duration = 0;
   range = { min: LAST, max: FIRST };
   for (const n of notes) {
@@ -188,6 +196,7 @@ function openSong(opened) {
   exportBtn.hidden = !song.saved;
   preparePiano();
   setSoundLabel();
+  setZoom(true);
   setRate(1);
   pausedAt = LEAD_IN;
   seek.max = duration;
@@ -222,7 +231,7 @@ function scheduleSound(t) {
     if (n.end <= t) continue;
     const a = audioCtx.currentTime + Math.max(0, n.start - t) / rate;
     const b = Math.max(a + 0.05, audioCtx.currentTime + (n.end - t) / rate);
-    const voice = playNote(audioCtx, output, n, a, b, () => scheduled.delete(voice));
+    const voice = playNote(audioCtx, output, n, a, b, () => scheduled.delete(voice), onGuitar());
     if (voice) scheduled.add(voice);
   }
 }
@@ -234,14 +243,14 @@ let pianoReady = false, waiting = false;
 function preparePiano() {
   const mine = session;
   pianoReady = false;
-  return loadPiano(songNotes).then(() => {
+  return loadSound(songNotes, onGuitar()).then(() => {
     if (mine !== session) return;
     pianoReady = true;
     if (waiting) { waiting = false; play(); }
   }).catch((e) => {
     if (mine !== session) return;
     console.error(e);
-    if (waiting) { waiting = false; setText(info, 'Le son du piano n’a pas pu être chargé. Vérifiez votre connexion.'); }
+    if (waiting) { waiting = false; setText(info, 'Le son de l’instrument n’a pas pu être chargé. Vérifiez votre connexion.'); }
   });
 }
 
@@ -257,7 +266,7 @@ function play() {
     if (!audioCtx) { audioCtx = new AudioContext(); output = createOutput(audioCtx); }
     audioCtx.resume();
     if (!pianoReady) { // la lecture démarre dès que le son est prêt
-      if (!waiting) { waiting = true; setText(info, 'Chargement du piano…'); preparePiano(); }
+      if (!waiting) { waiting = true; setText(info, 'Chargement du son…'); preparePiano(); }
       return;
     }
   }
@@ -321,7 +330,7 @@ function setRate(r) {
 rateBtn.addEventListener('click', () => change(() => setRate(RATES[(RATES.indexOf(rate) + 1) % RATES.length])));
 
 function setSoundLabel() {
-  setLabel(soundBtn, 'Son', useOriginal ? 'Original' : 'Piano');
+  setLabel(soundBtn, 'Son', useOriginal ? 'Original' : onGuitar() ? 'Guitare' : 'Piano');
 }
 soundBtn.addEventListener('click', () => change(() => { useOriginal = !useOriginal; setSoundLabel(); }));
 
@@ -439,7 +448,7 @@ $('namecancel').addEventListener('click', () => nameBox.close(''));
 async function saveCurrent(leaving) {
   const s = song;
   const answer = await askName(leaving ? 'Enregistrer ce morceau ?' : 'Enregistrer le morceau', s.name, leaving, async (name) => {
-    s.id = await saveSong({ name, date: Date.now(), duration, notes: s.notes, mic: !!s.mic }, s.sound);
+    s.id = await saveSong({ name, date: Date.now(), duration, notes: s.notes, mic: !!s.mic, instrument: s.instrument }, s.sound);
     s.name = name; s.saved = true;
     syncNow();
   });
@@ -449,9 +458,9 @@ async function saveCurrent(leaving) {
 // En famille, un fichier ouvert rejoint « Mes morceaux » sans rien demander, une seule fois.
 async function keepOpened() {
   const s = song, length = duration;
-  const same = (await listSongs()).find((o) => o.name === s.name && o.notes.length === s.notes.length && Math.abs(o.duration - length) < 0.01);
+  const same = (await listSongs()).find((o) => o.name === s.name && (o.instrument === 'guitar') === (s.instrument === 'guitar') && o.notes.length === s.notes.length && Math.abs(o.duration - length) < 0.01);
   if (same) { s.score = same.score; s.id = same.id; }
-  else s.id = await saveSong({ name: s.name, date: Date.now(), duration: length, notes: s.notes, mic: false }, s.sound);
+  else s.id = await saveSong({ name: s.name, date: Date.now(), duration: length, notes: s.notes, mic: false, instrument: s.instrument }, s.sound);
   s.saved = true;
   if (song === s) { saveBtn.hidden = true; exportBtn.hidden = false; }
   syncNow();
@@ -476,7 +485,9 @@ async function deliver(blob, title, extension) {
 let exported = null;
 function openExport(s, manage = false) { // manage : depuis la liste, on peut aussi renommer et supprimer
   exported = s;
-  $('move').hidden = $('rename').hidden = $('remove').hidden = !manage;
+  $('move').hidden = $('convert').hidden = $('rename').hidden = $('remove').hidden = !manage;
+  $('convert').textContent = s.instrument === 'guitar' ? 'Passer au piano' : 'Passer à la guitare';
+  $('toscore').textContent = s.instrument === 'guitar' ? 'Tablature à imprimer' : 'Partition à imprimer';
   $('exporttitle').textContent = s.name;
   $('exportbox').showModal();
 }
@@ -506,10 +517,16 @@ function askDelete(title, text, action) {
   };
   $('delbox').showModal();
 }
+$('convert').addEventListener('click', async () => {
+  const s = exported;
+  $('exportbox').close();
+  try { await updateSong(s.id, { instrument: s.instrument === 'guitar' ? 'piano' : 'guitar' }); } catch (e) { libraryError(e); return; }
+  libraryChanged();
+});
 $('exportclose').addEventListener('click', () => $('exportbox').close());
 $('tomidi').addEventListener('click', () => {
   $('exportbox').close();
-  deliver(new Blob([writeMidi(exported.notes, exported.name)], { type: 'audio/midi' }), exported.name, 'mid');
+  deliver(new Blob([writeMidi(exported.notes, exported.name, exported.instrument === 'guitar' ? 25 : 0)], { type: 'audio/midi' }), exported.name, 'mid');
 });
 $('toscore').addEventListener('click', () => { $('exportbox').close(); openScore(exported); });
 
@@ -519,7 +536,7 @@ const meterSel = $('meter'), speedSel = $('speed');
 let scoreWorker = null, scoreJob = 0, scored = null, pdf = null;
 
 function openScore(s) {
-  scored = { id: s.id, name: s.name, notes: s.notes, options: { meter: 'auto', speed: 1, shift: 0, ...s.score }, from: s };
+  scored = { id: s.id, name: s.name, notes: s.notes, guitar: s.instrument === 'guitar', options: { meter: 'auto', speed: 1, shift: 0, ...s.score }, from: s };
   meterSel.value = scored.options.meter;
   speedSel.value = String(scored.options.speed);
   $('scoretitle').textContent = s.name;
@@ -571,13 +588,13 @@ async function drawScore() {
   }
 }
 
-function engrave(id, { notes, name, options }) {
+function engrave(id, { notes, name, guitar, options }) {
   scoreWorker ??= new Worker(new URL('./score-worker.js', import.meta.url), { type: 'module' });
   return new Promise((ok, ko) => {
     const fail = (message) => { scoreWorker?.terminate(); scoreWorker = null; ko(new Error(message)); };
     scoreWorker.onerror = (e) => fail(e.message || 'gravure impossible');
     scoreWorker.onmessage = ({ data: m }) => { if (m.id !== id) return; if (m.error) fail(m.error); else ok(m); };
-    scoreWorker.postMessage({ id, notes, options: { ...options, title: name } });
+    scoreWorker.postMessage({ id, notes, options: { ...options, title: name, guitar } });
   });
 }
 
@@ -662,7 +679,7 @@ function drawList() {
   }), ...shown.map((s) => {
     const day = new Date(s.date).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
     const where = !folder && s.folder ? `${s.folder} · ` : '';
-    const openBtn = el('button', { className: 'song' }, el('b', { textContent: s.name }), el('span', { textContent: `${where}${day} · ${clock(s.duration)}` }));
+    const openBtn = el('button', { className: 'song' }, el('b', { textContent: s.name }), el('span', { textContent: `${where}${day} · ${clock(s.duration)}${s.instrument === 'guitar' ? ' · Guitare' : ''}` }));
     openBtn.onclick = () => openSaved(s);
     const more = el('button', { className: 'more', textContent: '⋯' });
     more.setAttribute('aria-label', `Options de ${s.name}`);
@@ -909,7 +926,7 @@ const still = matchMedia('(prefers-reduced-motion: reduce)');
 
 function setZoom(on) {
   zoomed = on;
-  setLabel(zoomBtn, 'Clavier', on ? 'Zoomé' : 'Entier');
+  setLabel(zoomBtn, onGuitar() ? 'Manche' : 'Clavier', on ? 'Zoomé' : 'Entier');
   dirty = true;
 }
 zoomBtn.addEventListener('click', () => setZoom(!zoomed));
@@ -923,6 +940,21 @@ function moveView() {
     ? to : { x0: view.x0 + d0 * 0.15, x1: view.x1 + d1 * 0.15 };
   return true;
 }
+
+// ---------- Instrument ----------
+let frets = 12;                     // cases du manche visibles
+
+function setInstrument(next) {
+  instrument = next;
+  for (const b of $('instruments').children) b.setAttribute('aria-pressed', b.dataset.id === next);
+  setText($('kinds'), next === 'guitar' ? 'Une musique ou votre guitare, en tablature' : 'Une musique ou votre piano : vous obtenez les notes');
+}
+for (const b of $('instruments').children) b.addEventListener('click', () => {
+  setInstrument(b.dataset.id);
+  dirty = true;
+  try { localStorage.setItem('pl-instrument', instrument); } catch (_) {}
+});
+setInstrument(instrument);
 
 // ---------- Univers ----------
 let world = WORLDS.find((w) => w.id === document.documentElement.dataset.world) || WORLDS[0];
@@ -986,16 +1018,23 @@ function frame() {
 
   const active = new Set();
   let played = [], now = 0;
+  const guitar = onGuitar();
+  let fingers = [], coming = [];
   if (mode === 'play') {
     let t = songTime();
     if (playing && t > duration + 2) { pause(); t = pausedAt = LEAD_IN; } // fin : retour au début
     if (playing && !useOriginal) scheduleSound(t);
     for (const n of songNotes) if (n.start <= t && t < n.end) active.add(n.midi);
-    played = drawNotes(ctx, world, songNotes, t, ceiling, top, W, PX_PER_SEC, view, still.matches);
+    if (guitar) {
+      fingers = songNotes.filter((n) => n.start <= t && t < n.end);
+      const next = songNotes.find((n) => n.start > t);
+      if (next && next.start - t < 1.5) coming = songNotes.filter((n) => n.start > t && n.start < next.start + 0.05);
+      drawTab(ctx, world, songNotes, chords, t, ceiling, top, W, PX_PER_SEC, still.matches);
+    } else played = drawNotes(ctx, world, songNotes, t, ceiling, top, W, PX_PER_SEC, view, still.matches);
     now = t;
     // Les notes se fondent dans le décor sous les commandes
     const dpr = canvas.width / W;
-    for (let i = 0; i < 28; i++) {
+    for (let i = 0; i < 28 && !guitar; i++) {
       ctx.globalAlpha = 1 - i / 28;
       ctx.drawImage(backdrop, 0, (ceiling + i * 2) * dpr, W * dpr, 2 * dpr, 0, ceiling + i * 2, W, 2);
     }
@@ -1005,6 +1044,10 @@ function frame() {
     if (!resumeAfterSeek) seek.value = Math.max(0, t);
     setText($('time'), `${clock(Math.max(0, Math.min(t, duration)))} / ${clock(duration)}`);
     seek.style.setProperty('--p', `${(Math.max(0, t) / duration) * 100}%`);
+  }
+  if (guitar) {
+    drawNeck(ctx, world, top, W, kbH, fingers, coming, mode !== 'play' ? 12 : zoomed ? frets : Math.max(19, frets), safeBottom);
+    return;
   }
   drawKeyboard(ctx, world, top, W, kbH, active, view, safeBottom);
   if (!still.matches) world.over?.(ctx, played, now, top);

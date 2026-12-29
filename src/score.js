@@ -1,5 +1,7 @@
-// Notes jouées -> partition de piano au format MusicXML : mesures, deux mains, tonalité, rythme écrit.
+// Notes jouées -> partition au format MusicXML : mesures, tonalité, rythme écrit, sur deux portées :
+// les deux mains au piano ; la portée et la tablature à la guitare.
 import { clusters, trackBeats, findMeter } from './rhythm.js';
+import { arrange } from './tab.js';
 
 const Q = 24;                    // tics par noire : divisible en quadruples croches, triolets et sextolets
 export const METERS = {
@@ -80,7 +82,7 @@ function quantize(cl, beats, compound) {
   const out = new Map();                         // une seule note par touche et par instant
   for (const p of placed) for (const n of p.notes) {
     const id = `${p.tick}/${n.midi}`, end = tickAt(n.end);
-    if (!out.has(id) || out.get(id).end < end) out.set(id, { tick: p.tick, midi: n.midi, end });
+    if (!out.has(id) || out.get(id).end < end) out.set(id, { tick: p.tick, midi: n.midi, end, string: n.string, fret: n.fret });
   }
   return [...out.values()].sort((x, y) => x.tick - y.tick || x.midi - y.midi);
 }
@@ -119,13 +121,21 @@ export function splitHands(notes) {
   return hands.map((h) => h.sort((x, y) => x.tick - y.tick || x.midi - y.midi));
 }
 
+// Guitare : deux attaques ramenées au même instant peuvent tomber sur la même corde ; on cherche alors un autre doigté.
+function oneNotePerString(notes) {
+  const groups = new Map();
+  for (const n of notes) groups.set(n.tick, [...(groups.get(n.tick) || []), n]);
+  return [...groups.values()].flatMap((g) => (new Set(g.map((n) => n.string)).size === g.length ? g
+    : arrange(g.map((n) => ({ ...n, stop: n.end, start: 0, end: 1 }))).map((n) => ({ ...n, end: n.stop })).sort((x, y) => x.midi - y.midi)));
+}
+
 // Une main -> suite d'accords { tick, dur, midis }, sans silences minuscules.
 function chain(notes, B) {
   const out = [];
   for (const n of notes) {
     const g = out[out.length - 1];
-    if (g && g.tick === n.tick) { g.midis.push(n.midi); g.end = Math.max(g.end, n.end); }
-    else out.push({ tick: n.tick, end: n.end, midis: [n.midi] });
+    if (g && g.tick === n.tick) { g.midis.push(n.midi); g.at.push(n); g.end = Math.max(g.end, n.end); }
+    else out.push({ tick: n.tick, end: n.end, midis: [n.midi], at: [n] });
   }
   out.forEach((g, i) => {
     const next = out[i + 1] ? out[i + 1].tick : Infinity;
@@ -165,7 +175,8 @@ function pieces(a, b, B, triplet) {
   return out;
 }
 
-function staffMeasure(list, start, size, B, staff, key) {
+// tab : écrit les cordes et les cases
+function staffMeasure(list, start, size, B, staff, key, tab = false) {
   const end = start + size, voice = staff === 1 ? 1 : 5;
   const items = [];
   let at = 0;
@@ -174,7 +185,7 @@ function staffMeasure(list, start, size, B, staff, key) {
     if (g.tick >= end || g.tick + g.dur <= start) continue;
     const a = Math.max(0, g.tick - start), b = Math.min(size, g.tick + g.dur - start);
     rest(a);
-    items.push({ a, b, midis: g.midis, tieIn: g.tick < start, tieOut: g.tick + g.dur > end });
+    items.push({ a, b, midis: g.midis, at: g.at, tieIn: g.tick < start, tieOut: g.tick + g.dur > end });
     at = b;
   }
   if (!items.length) return `<note><rest measure="yes"/><duration>${size}</duration><voice>${voice}</voice><staff>${staff}</staff></note>`;
@@ -184,7 +195,7 @@ function staffMeasure(list, start, size, B, staff, key) {
   const seq = [];
   for (const i of items) {
     const parts = pieces(i.a, i.b, B, (b) => ternary.has(b));
-    parts.forEach(([a, d], k) => seq.push({ a, d, midis: i.midis,
+    parts.forEach(([a, d], k) => seq.push({ a, d, midis: i.midis, at: i.at,
       tieIn: !!i.midis && (k > 0 || i.tieIn), tieOut: !!i.midis && (k < parts.length - 1 || i.tieOut) }));
   }
   for (const s of seq) {
@@ -219,7 +230,8 @@ function staffMeasure(list, start, size, B, staff, key) {
         if ((state.get(id) ?? inKey) !== alter) { sign = `<accidental>${SIGNS[alter]}</accidental>`; state.set(id, alter); }
       }
       const ties = (s.tieIn ? '<tie type="stop"/>' : '') + (s.tieOut ? '<tie type="start"/>' : '');
-      const marks = ties.replace(/<tie /g, '<tied ') + (k ? '' : tuplet);
+      const place = tab ? `<technical><string>${6 - s.at[k].string}</string><fret>${s.at[k].fret}</fret></technical>` : '';
+      const marks = ties.replace(/<tie /g, '<tied ') + (k ? '' : tuplet) + place;
       return `<note>${k ? '<chord/>' : ''}<pitch><step>${step}</step>${alter ? `<alter>${alter}</alter>` : ''}<octave>${octave}</octave></pitch>`
         + `<duration>${s.d}</duration>${ties}${tail}`.replace(/(<type>[^<]*<\/type>(?:<dot\/>)?)/, `$1${sign}`)
         + `${time}<staff>${staff}</staff>${k ? '' : beams}${marks && `<notations>${marks}</notations>`}</note>`;
@@ -227,9 +239,13 @@ function staffMeasure(list, start, size, B, staff, key) {
   }).join('');
 }
 
+const TUNING = `<staff-details number="2"><staff-lines>6</staff-lines>${['E2', 'A2', 'D3', 'G3', 'B3', 'E4'].map((n, i) =>
+  `<staff-tuning line="${i + 1}"><tuning-step>${n[0]}</tuning-step><tuning-octave>${n[1]}</tuning-octave></staff-tuning>`).join('')}</staff-details>`;
+
 // Partition complète. Réglages : meter ('auto' ou une clé de METERS), speed (0.5, 1 ou 2 : temps plus
-// longs, tels quels ou plus courts), shift (décale le premier temps de la mesure).
-export function buildScore(notes, { title = '', meter = 'auto', speed = 1, shift = 0 } = {}) {
+// longs, tels quels ou plus courts), shift (décale le premier temps de la mesure), guitar (portée et tablature).
+export function buildScore(notes, { title = '', meter = 'auto', speed = 1, shift = 0, guitar = false } = {}) {
+  if (guitar) notes = arrange(notes);
   const cl = clusters(notes);
   let beats = trackBeats(cl);
   if (beats.length < 2) beats = [cl[0].t, cl[0].t + 0.6];
@@ -255,7 +271,8 @@ export function buildScore(notes, { title = '', meter = 'auto', speed = 1, shift
   const { beats: count, beat: B } = METERS[name];
   const { downs } = findMeter(notes, beats, [count]);
   const placed = quantize(cl, beats, B !== Q);
-  const hands = splitHands(placed).map((h) => chain(h, B));
+  const line = guitar && chain(oneNotePerString(placed), B);
+  const hands = guitar ? [line, line] : splitHands(placed).map((h) => chain(h, B));
   const key = findKey(notes.filter((n) => n.start < cl[0].t + 60)); // l'armure est celle du début, avant les modulations
   const size = count * B;
   const from = Math.floor(Math.min(...placed.map((n) => n.tick)) / B) * B; // pas de temps vides au début
@@ -280,18 +297,19 @@ export function buildScore(notes, { title = '', meter = 'auto', speed = 1, shift
     let head = '';
     if (!i) {
       head = `<attributes><divisions>${Q}</divisions><key><fifths>${key}</fifths></key>${time(size)}<staves>2</staves>`
-        + '<clef number="1"><sign>G</sign><line>2</line></clef><clef number="2"><sign>F</sign><line>4</line></clef></attributes>'
+        + (guitar ? `<clef number="1"><sign>G</sign><line>2</line><clef-octave-change>-1</clef-octave-change></clef><clef number="2"><sign>TAB</sign><line>5</line></clef>${TUNING}`
+          : '<clef number="1"><sign>G</sign><line>2</line></clef><clef number="2"><sign>F</sign><line>4</line></clef>') + '</attributes>'
         + `<direction placement="above"><direction-type><metronome>${unit}<per-minute>${bpm}</per-minute></metronome></direction-type><staff>1</staff></direction>`;
     }
     if (!pickup && len !== shown) { head += `<attributes>${time(len)}</attributes>`; shown = len; }
     bars.push(`<measure number="${n}"${pickup ? ' implicit="yes"' : ''}>${head}${staffMeasure(hands[0], s0, len, B, 1, key)}`
-      + `<backup><duration>${len}</duration></backup>${staffMeasure(hands[1], s0, len, B, 2, key)}`
+      + `<backup><duration>${len}</duration></backup>${staffMeasure(hands[1], s0, len, B, 2, key, guitar)}`
       + `${lines[i + 1] >= stop ? '<barline location="right"><bar-style>light-heavy</bar-style></barline>' : ''}</measure>`);
   }
   const xml = '<?xml version="1.0" encoding="UTF-8"?>\n<score-partwise version="4.0">'
     + `<work><work-title>${esc(title)}</work-title></work><movement-title>${esc(title)}</movement-title>`
     + '<identification><encoding><software>Piano Live</software></encoding></identification>'
-    + '<part-list><score-part id="P1"><part-name print-object="no">Piano</part-name></score-part></part-list>'
+    + `<part-list><score-part id="P1"><part-name print-object="no">${guitar ? 'Guitare' : 'Piano'}</part-name></score-part></part-list>`
     + `<part id="P1">${bars.join('\n')}</part></score-partwise>`;
   return { xml, meter: name, bpm, key, bars: bars.length };
 }
