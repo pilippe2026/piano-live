@@ -42,12 +42,13 @@ Transkun, entraîné sur du piano, reconnaît aussi la guitare. Mesure sur 12 ex
 
 Ce ne sont pas des enregistrements de guitaristes : les glissés, tirés, bends et la guitare électrique ne sont pas mesurés.
 
-## Son du piano
+## Sons
 
-Enregistrements d'un vrai piano à queue : Salamander Grand Piano V3, d'Alexander Holm, licence CC BY 3.0 (détails et modifications dans `vendor/piano/LICENSE`).
+Piano de concert, le son par défaut : Salamander Grand Piano V3, d'Alexander Holm, licence CC BY 3.0 (détails et modifications dans `vendor/piano/LICENSE`).
 L'auteur doit rester cité dans l'application (bas de « Mes morceaux »).
 
-Guitare : guitare folk de `tonejs-instruments` (Nicholaus Brosowsky, CC BY 3.0, détails dans `vendor/guitar/LICENSE`), à citer aussi.
+Le bouton « Son » du lecteur propose quatre sons par instrument, listés dans `src/sound.js` ; le choix est gardé sur l'appareil.
+Les autres pianos et toutes les guitares viennent de MuseScore General (licence MIT, détails dans `vendor/sounds/LICENSE`), à citer aussi. Ils pèsent de 0,6 à 3,3 Mo et sont téléchargés quand on les choisit, sauf la guitare acoustique, gardée d'office.
 
 ## Partition
 
@@ -100,7 +101,7 @@ Ils tournent aussi à chaque envoi sur GitHub (onglet « Actions »).
 
 - `index.html`, `manifest.webmanifest`, `sw.js` : page, installation et mode hors ligne
 - `src/names.js` : noms des notes et numéros de touche
-- `src/sound.js` : son du piano
+- `src/sound.js` : sons des pianos et des guitares
 - `src/rhythm.js`, `src/score.js`, `src/score-worker.js`, `src/pdf.js` : partition
 - `src/version.js` : version affichée et mises à jour
 - `src/store.js` : morceaux enregistrés sur l'appareil (IndexedDB)
