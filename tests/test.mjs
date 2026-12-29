@@ -216,3 +216,13 @@ console.log('Tous les tests passent.');
   buildScore([{ midi: 60, start: 0, end: 1, velocity: 60 }]); // une seule note suffit
   console.log('Partition : temps, mesures, mains et tonalité OK');
 }
+
+// --- Version : la même à l'accueil et dans le cache, et tout le code est mis en cache ---
+{
+  const { readFileSync, readdirSync } = await import('node:fs');
+  const { VERSION } = await import('../src/version.js');
+  const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
+  assert.equal(sw.match(/piano-live-v([\d.]+)/)[1], VERSION, 'src/version.js et sw.js : même version');
+  for (const f of readdirSync(new URL('../src/', import.meta.url))) assert.ok(sw.includes(`./src/${f}`), `${f} absent du cache`);
+  console.log(`Version ${VERSION} : cohérente`);
+}

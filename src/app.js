@@ -5,6 +5,7 @@ import { SR } from './engine.js';
 import { loadPiano, createOutput, playNote } from './sound.js';
 import { saveSong, listSongs, getSound, updateSong, deleteSong } from './store.js';
 import { makePdf } from './pdf.js';
+import { VERSION, followUpdates } from './version.js';
 import { drawNight, drawKeyboard, drawNotes, viewFor, FULL_VIEW, FIRST, LAST } from './piano.js';
 
 const canvas = document.getElementById('c');
@@ -36,10 +37,24 @@ let original = null;         // <audio> du fichier d'origine (null pour un MIDI)
 let useOriginal = false;     // son entendu : l'original ou le piano
 let nextNote = 0;            // première note pas encore programmée
 
-fileInput.addEventListener('change', async () => {
+let picking = false;         // sélecteur de fichiers ouvert
+fileInput.addEventListener('cancel', () => { picking = false; });
+fileInput.addEventListener('change', () => {
   const file = fileInput.files[0];
+  picking = false;
   fileInput.value = ''; // permet de rouvrir le même fichier
-  if (!file) return;
+  if (file) openFile(file);
+});
+
+// Sur ordinateur, on peut aussi déposer un fichier sur l'accueil
+addEventListener('dragover', (e) => e.preventDefault());
+addEventListener('drop', (e) => {
+  e.preventDefault();
+  const file = e.dataTransfer.files[0];
+  if (file && mode === 'idle' && work.hidden && !document.querySelector('dialog[open]')) openFile(file);
+});
+
+async function openFile(file) {
   stopAll();
   const mine = session;
   const cancelled = () => mine !== session;
@@ -59,7 +74,7 @@ fileInput.addEventListener('change', async () => {
       ? 'Ce fichier n’est pas lisible. Choisissez un fichier MP3, M4A, WAV ou MIDI.'
       : 'Le morceau n’a pas pu être analysé. Vérifiez votre connexion, puis réessayez.'));
   }
-});
+}
 
 async function analyse(data, cancelled) {
   showWork(0);
@@ -71,19 +86,12 @@ async function analyse(data, cancelled) {
   return transcribe(samples, (p) => { if (!cancelled()) showWork(p); });
 }
 
-// Écoute au micro, puis transcription. Même procédé pour une musique et pour son propre piano ;
-// seuls les textes changent.
-const TAKES = {
-  music: { hear: 'J’écoute…', finish: 'Voir les notes', name: 'Musique écoutée' },
-  mine: { hear: 'Jouez, je vous écoute…', finish: 'J’ai fini de jouer', name: 'Mon piano' },
-};
-let take = TAKES.music;
+// Écoute au micro, puis transcription : même procédé pour une musique et pour son propre piano.
 let listening = null;
 const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
-async function startListening(kind) {
+async function startListening() {
   stopAll();
-  take = kind;
   if (navigator.audioSession) navigator.audioSession.type = 'auto'; // le micro d'abord (voir play)
   const mine = session;
   const stream = await navigator.mediaDevices.getUserMedia({
@@ -96,7 +104,7 @@ async function startListening(kind) {
     if (mine !== session) return;
     seconds = s; heard = Math.max(heard * 0.8, lvl);
     workBar.value = Math.min(1, Math.sqrt(heard) * 2);
-    setText(workText, `${kind.hear} ${clock(s)}${count ? ` · ${count} notes` : ''}`);
+    setText(workText, `J’écoute… ${clock(s)}${count ? ` · ${count} notes` : ''}`);
     if (s >= MAX_MIN * 60) finishListening();
   }, (p) => {
     if (mine !== session) return;
@@ -107,8 +115,7 @@ async function startListening(kind) {
   listening = l;
   stream.getAudioTracks()[0].addEventListener('ended', finishListening); // micro coupé par le téléphone
   showWork(0);
-  setText(workText, `${kind.hear} 0:00`);
-  $('finish').textContent = kind.finish;
+  setText(workText, 'J’écoute… 0:00');
   $('finish').hidden = false;
   mode = 'listen';
   keepAwake();
@@ -129,15 +136,15 @@ async function finishListening() {
     if (mine !== session) return;
     if (!notes.length) { stopAll(); showMessage('Aucune note entendue. Rapprochez le téléphone du piano ou de la musique, puis réessayez.'); return; }
     const when = new Date().toLocaleString('fr-FR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
-    openSong({ name: `${take.name}, ${when}`, notes, sound, mic: true });
+    openSong({ name: `Morceau du ${when}`, notes, sound, mic: true });
   } catch (e) {
     if (mine !== session) return;
     console.error(e); stopAll();
     showMessage('L’analyse n’a pas abouti. Vérifiez votre connexion, puis réessayez.');
   }
 }
-for (const [id, kind] of [['listen', TAKES.music], ['mic', TAKES.mine]]) $(id).addEventListener('click', () => {
-  startListening(kind).catch((e) => {
+$('listen').addEventListener('click', () => {
+  startListening().catch((e) => {
     console.error(e); stopAll();
     showMessage(e.name === 'NotAllowedError'
       ? 'Le micro est bloqué. Autorisez-le pour ce site dans les réglages, puis réessayez.'
@@ -285,22 +292,32 @@ function change(apply) {
   dirty = true;
 }
 
-playBtn.addEventListener('click', () => {
+function toggle() {
   if (mode !== 'play') return;
-  if (playing) pause(); else play();
+  if (playing || waiting) pause(); else play();
+}
+const rewind = () => change(() => { pausedAt = Math.max(LEAD_IN, pausedAt - 5); });
+playBtn.addEventListener('click', toggle);
+canvas.addEventListener('click', toggle); // toucher les notes : lecture ou pause
+$('rewind').addEventListener('click', rewind);
+// Au clavier de l'ordinateur : espace et flèche gauche
+addEventListener('keydown', (e) => {
+  if (mode !== 'play' || document.querySelector('dialog[open]') || e.target === seek || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === ' ' && e.target.tagName !== 'BUTTON') { e.preventDefault(); if (!e.repeat) toggle(); }
+  if (e.key === 'ArrowLeft') { e.preventDefault(); rewind(); }
 });
-$('rewind').addEventListener('click', () => change(() => { pausedAt = Math.max(LEAD_IN, pausedAt - 5); }));
+
+// Bouton de réglage : ce qu'il règle, puis sa valeur
+const setLabel = (button, what, value) => button.replaceChildren(el('small', { textContent: what }), value);
 
 function setRate(r) {
   rate = r;
-  rateBtn.textContent = `${r * 100} %`;
-  rateBtn.setAttribute('aria-label', `Vitesse ${r * 100} %`);
+  setLabel(rateBtn, 'Vitesse', `${r * 100} %`);
 }
 rateBtn.addEventListener('click', () => change(() => setRate(RATES[(RATES.indexOf(rate) + 1) % RATES.length])));
 
 function setSoundLabel() {
-  soundBtn.textContent = useOriginal ? 'Original' : 'Piano';
-  soundBtn.setAttribute('aria-label', `Son entendu : ${useOriginal ? 'original' : 'piano'}`);
+  setLabel(soundBtn, 'Son', useOriginal ? 'Original' : 'Piano');
 }
 soundBtn.addEventListener('click', () => change(() => { useOriginal = !useOriginal; setSoundLabel(); }));
 
@@ -365,13 +382,14 @@ function stopAll() {
   dirty = true;
 }
 
-$('open').addEventListener('click', () => fileInput.click());
+$('open').addEventListener('click', () => { picking = true; fileInput.click(); });
 $('cancel').addEventListener('click', stopAll);
 
 $('back').addEventListener('click', async () => {
   if (playing || waiting) pause();
   if (song?.mic && !song.saved && !(await saveCurrent(true))) return;
   stopAll();
+  refreshRecent();
 });
 
 // ---------- Mes morceaux ----------
@@ -440,12 +458,30 @@ async function deliver(blob, title, extension) {
 
 // Choix de l'export
 let exported = null;
-function openExport(s) {
+function openExport(s, manage = false) { // manage : depuis la liste, on peut aussi renommer et supprimer
   exported = s;
+  $('rename').hidden = $('remove').hidden = !manage;
   $('exporttitle').textContent = s.name;
   $('exportbox').showModal();
 }
 exportBtn.addEventListener('click', () => { if (playing || waiting) pause(); openExport(song); });
+$('rename').addEventListener('click', async () => {
+  const s = exported;
+  $('exportbox').close();
+  await askName('Renommer le morceau', s.name, false, (name) => updateSong(s.id, { name }));
+  refreshList();
+});
+$('remove').addEventListener('click', () => {
+  const s = exported;
+  $('exportbox').close();
+  $('deltext').textContent = `« ${s.name} » sera effacé de cet appareil.`;
+  $('delok').onclick = async () => {
+    $('delbox').close();
+    try { await deleteSong(s.id); } catch (e) { libraryError(e); return; }
+    refreshList();
+  };
+  $('delbox').showModal();
+});
 $('exportclose').addEventListener('click', () => $('exportbox').close());
 $('tomidi').addEventListener('click', () => {
   $('exportbox').close();
@@ -559,47 +595,69 @@ async function showList() {
     const day = new Date(s.date).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
     const openBtn = el('button', { className: 'song' }, el('b', { textContent: s.name }), el('span', { textContent: `${day} · ${clock(s.duration)}` }));
     openBtn.onclick = () => openSaved(s);
-    const rename = el('button', { textContent: 'Renommer' });
-    rename.setAttribute('aria-label', `Renommer ${s.name}`);
-    rename.onclick = async () => { await askName('Renommer le morceau', s.name, false, (name) => updateSong(s.id, { name })); refreshList(); };
-    const share = el('button', { textContent: 'Exporter' });
-    share.setAttribute('aria-label', `Exporter ${s.name} : partition ou MIDI`);
-    share.onclick = () => openExport(s);
-    const remove = el('button', { textContent: 'Supprimer' });
-    remove.setAttribute('aria-label', `Supprimer ${s.name}`);
-    remove.onclick = () => {
-      $('deltext').textContent = `« ${s.name} » sera effacé de cet appareil.`;
-      $('delok').onclick = async () => {
-        $('delbox').close();
-        try { await deleteSong(s.id); } catch (e) { libraryError(e); return; }
-        refreshList();
-      };
-      $('delbox').showModal();
-    };
-    return el('li', {}, openBtn, rename, share, remove);
+    const more = el('button', { className: 'more', textContent: '⋯' });
+    more.setAttribute('aria-label', `Options de ${s.name}`);
+    more.onclick = () => openExport(s, true);
+    return el('li', {}, openBtn, more);
   }));
 }
+
+// Les deux derniers morceaux, à un appui de l'accueil
+async function showRecent() {
+  const songs = (await listSongs()).slice(0, 2);
+  $('recent').hidden = !songs.length;
+  $('recentlist').replaceChildren(...songs.map((s) => {
+    const b = el('button', { className: 'song' });
+    b.innerHTML = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 2.5v15L17.5 10z"/></svg>';
+    b.append(el('b', { textContent: s.name }), el('span', { textContent: clock(s.duration) }));
+    b.onclick = () => openSaved(s);
+    return b;
+  }));
+}
+const refreshRecent = () => showRecent().catch((e) => { console.error(e); $('recent').hidden = true; });
 function libraryError(e) {
   console.error(e);
   $('empty').hidden = false;
   $('empty').textContent = 'Vos morceaux n’ont pas pu être lus. Fermez l’application, puis rouvrez-la.';
 }
-const refreshList = () => showList().catch(libraryError);
+const refreshList = () => { refreshRecent(); return showList().catch(libraryError); };
 
 async function openSaved(s) {
   const mine = session;
   try {
     const sound = await getSound(s.id);
-    if (mine !== session || !library.open) return;
+    if (mine !== session) return;
     library.close();
     stopAll();
     openSong({ ...s, sound: sound || null, saved: true });
-  } catch (e) { libraryError(e); }
+  } catch (e) { if (!library.open) library.showModal(); libraryError(e); }
 }
 $('mine').addEventListener('click', () => { library.showModal(); refreshList(); });
 $('libclose').addEventListener('click', () => library.close());
 $('delcancel').addEventListener('click', () => $('delbox').close());
 try { localStorage.removeItem('pl-sens'); } catch (_) {} // réglage des versions 0.7 à 0.13, devenu inutile
+
+// Toucher à côté d'une fenêtre la ferme
+for (const box of [library, $('exportbox')]) box.addEventListener('click', (e) => {
+  const r = box.getBoundingClientRect();
+  if (e.target === box && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) box.close();
+});
+
+// ---------- Version ----------
+// La nouvelle version s'installe seule. L'écran n'est rechargé que si personne ne s'en sert.
+let touched = false, left = 0;
+for (const type of ['pointerdown', 'keydown']) addEventListener(type, () => { touched = true; }, true);
+const updates = followUpdates((state, ready = false) => {
+  $('version').textContent = ready ? `Nouvelle version : ${state}` : `Version ${VERSION} · ${state}`;
+  $('version').classList.toggle('ready', ready);
+}, () => !touched && mode === 'idle');
+$('version').addEventListener('click', updates.apply);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { left = Date.now(); return; }
+  // De retour après une minute, à l'accueil : comme une nouvelle ouverture
+  if (Date.now() - left > 60000 && mode === 'idle' && work.hidden && !picking && !document.querySelector('dialog[open]')) touched = false;
+  updates.check();
+});
 
 // ---------- Cadrage du clavier ----------
 let zoomed = true;
@@ -609,7 +667,7 @@ const still = matchMedia('(prefers-reduced-motion: reduce)');
 
 function setZoom(on) {
   zoomed = on;
-  zoomBtn.textContent = on ? '88 touches' : 'Zoom';
+  setLabel(zoomBtn, 'Clavier', on ? 'Zoomé' : 'Entier');
   dirty = true;
 }
 zoomBtn.addEventListener('click', () => setZoom(!zoomed));
@@ -670,6 +728,7 @@ function frame() {
     showChord(t);
     if (active.size) setText(info, [...active].sort((x, y) => x - y).map(midiToName).join(' ')); // sinon : dernières notes ou titre
     if (!resumeAfterSeek) seek.value = Math.max(0, t);
+    setText($('time'), `${clock(Math.max(0, Math.min(t, duration)))} / ${clock(duration)}`);
     seek.style.setProperty('--p', `${(Math.max(0, t) / duration) * 100}%`);
   }
   drawKeyboard(ctx, top, W, kbH, active, view, safeBottom);
@@ -678,4 +737,6 @@ function frame() {
 setZoom(true);
 new ResizeObserver(resize).observe(stage);
 resize();
+refreshRecent();
+updates.check();
 frame();
