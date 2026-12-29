@@ -51,10 +51,9 @@ console.log('Tous les tests passent.');
 
 // Morceau : doublons, début et accords
 {
-  const { tidy, trimStart, findChords } = await import('../src/transcribe.js');
+  const { tidy, findChords } = await import('../src/transcribe.js');
   const t = tidy([{ midi: 60, start: 1, end: 2 }, { midi: 60, start: 0, end: 1.5 }, { midi: 60, start: 1.03, end: 2.2 }]);
   assert.deepEqual(t.map((n) => [n.start, n.end]), [[0, 1], [1, 2.2]]);
-  assert.deepEqual(trimStart([{ midi: 60, start: 3, end: 4 }, { midi: 62, start: 5, end: 6 }]).map((n) => [n.start, n.end]), [[0, 1], [2, 3]]);
   const chord = (pcs, start) => pcs.map((midi) => ({ midi, start, end: start + 1.9, velocity: 80 }));
   const song = [...chord([48, 60, 64, 67], 0), ...chord([43, 59, 62, 67], 2), ...chord([45, 60, 64, 69], 4)];
   const found = findChords(song, 6);
@@ -122,42 +121,31 @@ console.log('Tous les tests passent.');
   console.log('Moteur : spectre, choix des notes et raccord OK');
 }
 
-// En direct : spectre, suivi des touches et découpage du son (réseau remplacé par un faux)
+// Écoute au micro : le morceau et son enregistrement commencent au même endroit
 {
-  const L = await import('../src/live-engine.js');
-  const { MELS } = await import('../src/engine.js');
-  const tone = Float32Array.from({ length: 2048 }, (_, i) => 0.3 * Math.sin((2 * Math.PI * 440 * i) / L.RATE));
-  const out = new Float32Array(MELS);
-  L.melFrame(tone, 1, out);
-  const melOf = (hz) => 2595 * Math.log10(1 + hz / 700);
-  const want = ((melOf(440) - melOf(30)) / (melOf(8000) - melOf(30))) * (MELS + 1) - 1;
-  assert.ok(Math.abs(out.indexOf(Math.max(...out)) - want) <= 1, 'La4 dans la bonne bande');
+  const { trimTake } = await import('../src/transcribe.js');
+  const { SR } = await import('../src/engine.js');
+  const sound = Array.from({ length: 10 }, (_, i) => new Int16Array(SR).fill(i * 100)); // 10 s, une valeur par seconde
+  const take = trimTake({ notes: [{ midi: 60, start: 3.15, end: 4 }, { midi: 62, start: 5, end: 6 }], sound });
+  assert.ok(Math.abs(take.notes[0].start - 0.15) < 1e-3 && Math.abs(take.notes[1].start - 2) < 1e-3);
+  const file = new DataView(await take.sound.arrayBuffer());
+  assert.equal(file.getUint32(40, true), file.byteLength - 44);
+  assert.ok(Math.abs((file.byteLength - 44) / 2 / SR - 5) < 1e-3, 'de 3 s à 8 s');
+  assert.equal(file.getInt16(44 + 2 * SR, true) / file.getInt16(44, true), 4 / 3);
+  assert.equal(trimTake({ notes: [], sound }).sound, null);
+  console.log('Écoute au micro : coupe du morceau et du son OK');
+}
 
-  const step = L.createKeys(), seen = [], row = (v) => { const r = new Float32Array(88); r[39] = v; return r; }; // Do4
-  // attaque, tenue, attaque répétée, relâchement
-  [[0.9, 0.9], [0.8, 0.9], [0, 0.9], [0.9, 0.9], [0, 0.1]].forEach(([o, f], t) =>
-    step(row(o), row(f), t, 0.3, true, (e) => seen.push([e.midi, e.on, e.t])));
-  assert.deepEqual(seen, [[60, true, 0], [60, false, 3], [60, true, 3], [60, false, 4]]);
-  step(row(0.9), row(0.9), 5, 0.3, false, () => assert.fail('note dans le silence'));
-  assert.ok(L.onsetThreshold(0) > L.onsetThreshold(1) && L.onsetThreshold(1) > 0);
-
-  // Le résultat ne dépend pas de la taille des blocs reçus, et l'attente reste courte.
-  const sound = Float32Array.from({ length: L.RATE * 2 }, (_, i) => (i < L.RATE ? 0.0005 : 0.2) * Math.sin(i * 0.17));
-  const play = async (block) => {
-    let n = 0; const found = [];
-    const live = L.createLive(async (x) => {
-      assert.equal(x.length, L.INPUT);
-      const on = n++ >= 31 ? 0.9 : 0;        // image 31 = 1 s
-      return { onsets: row(on), frames: row(on) };
-    });
-    for (let i = 0; i < sound.length; i += block) {
-      for (const e of await live.add(sound.slice(i, i + block))) found.push({ ...e, late: (i + block) / L.RATE - e.t });
-    }
-    return found;
-  };
-  const a = await play(1024), b = await play(777);
-  assert.deepEqual(a.map((e) => [e.midi, e.on, e.t]), b.map((e) => [e.midi, e.on, e.t]));
-  assert.equal(a.length, 1);
-  assert.ok(Math.abs(a[0].t - 1) < 0.04 && a[0].late < 0.25);
-  console.log(`En direct : spectre, touches et retard (${a[0].late.toFixed(2)} s) OK`);
+// Son du piano : chaque touche a son enregistrement, à un demi-ton près
+{
+  const { pick } = await import('../src/sound.js');
+  const { existsSync } = await import('node:fs');
+  for (let m = FIRST; m <= LAST; m++) for (const v of [1, 40, 64, 127]) {
+    const p = pick(m, v);
+    assert.ok(existsSync(new URL(`../vendor/piano/${p.key}.mp3`, import.meta.url)), p.key);
+    assert.ok(Math.abs(Math.log2(p.rate) * 12) <= 1.001);
+  }
+  assert.equal(pick(69, 88).rate, 1);
+  assert.ok(pick(60, 30).gain < pick(60, 60).gain);
+  console.log('Son du piano OK');
 }

@@ -2,27 +2,35 @@
    Le code est mis en cache à l'installation de chaque version (nom de cache = version) puis servi tout de suite
    depuis l'appareil : l'application s'ouvre vite et marche hors ligne (le micro et les fichiers MIDI n'ont pas
    besoin du réseau). Une nouvelle version = un nouveau nom de cache : penser à changer CACHE à chaque version. */
-const CACHE = 'piano-live-v0.13';
-// Moteur de reconnaissance (environ 55 Mo en tout) : gardé d'une version à l'autre, chargé à la première
-// analyse. Changer ce nom seulement si un fichier de vendor/ort, vendor/transkun ou vendor/onsets-frames change.
+const CACHE = 'piano-live-v0.14';
+// Moteur de reconnaissance (environ 35 Mo en tout) : gardé d'une version à l'autre, chargé à la première
+// analyse. Changer ce nom seulement si un fichier de vendor/ort ou vendor/transkun change.
 const ENGINE = 'piano-live-moteur-1';
+// Son du piano (3,6 Mo) : téléchargé à l'installation, gardé d'une version à l'autre.
+const SOUND = 'piano-live-son-1';
+const SAMPLES = ['p', 'f'].flatMap((l) => Array.from({ length: 30 }, (_, i) => `./vendor/piano/${l}${21 + i * 3}.mp3`));
 const CODE = [
   './', './index.html', './manifest.webmanifest',
-  './src/app.js', './src/names.js', './src/midi.js', './src/piano.js', './src/live.js', './src/live-engine.js', './src/live-worker.js', './src/transcribe.js',
+  './src/app.js', './src/names.js', './src/midi.js', './src/piano.js', './src/sound.js', './src/store.js', './src/transcribe.js',
   './src/engine.js', './src/ai-worker.js',
   './assets/fonts/outfit-latin-500-normal.woff2',
   './assets/icon-192.png', './assets/icon-512.png',
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(CODE.map((u) => new Request(u, { cache: 'reload' })))));
+  e.waitUntil(Promise.all([
+    caches.open(CACHE).then((c) => c.addAll(CODE.map((u) => new Request(u, { cache: 'reload' })))),
+    // Un son manquant n'empêche pas l'installation : il sera chargé au premier besoin.
+    caches.open(SOUND).then((c) => Promise.all(SAMPLES.map(async (u) => (await c.match(u)) || c.add(u).catch(() => {})))),
+  ]));
   self.skipWaiting();
 });
 
 self.addEventListener('activate', (e) => {
   e.waitUntil(
-    caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE && k !== ENGINE).map((k) => caches.delete(k))))
+    caches.open(ENGINE).then((c) => c.delete('./vendor/onsets-frames/live.onnx')) // moteur de la v0.13, retiré
+      .then(() => caches.keys())
+      .then((keys) => Promise.all(keys.filter((k) => ![CACHE, ENGINE, SOUND].includes(k)).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
@@ -31,8 +39,9 @@ self.addEventListener('fetch', (e) => {
   const req = e.request, url = new URL(req.url);
   if (req.method !== 'GET' || url.origin !== location.origin) return;
   if (url.pathname.endsWith('/sw.js')) return;
-  if (/\/vendor\/(ort|transkun|onsets-frames)\//.test(url.pathname)) {
-    e.respondWith(caches.open(ENGINE).then(async (c) => {
+  const kept = url.pathname.match(/\/vendor\/(ort|transkun|piano)\//)?.[1];
+  if (kept) {
+    e.respondWith(caches.open(kept === 'piano' ? SOUND : ENGINE).then(async (c) => {
       const hit = await c.match(req);
       if (hit) return isolate(hit);
       const res = await fetch(req);

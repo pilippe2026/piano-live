@@ -48,30 +48,62 @@ export function transcribe(samples, onProgress = () => {}) {
   return job.finish();
 }
 
-// Écoute une musique au micro. Le son n'est jamais enregistré : il part dans l'analyse,
-// qui avance pendant l'écoute, puis il est oublié. onLevel reçoit le volume et la durée.
+// Écoute le micro : le son part dans l'analyse, qui avance pendant l'écoute. Il reste aussi en
+// mémoire pour être réécouté, et n'est gardé que si l'utilisateur enregistre le morceau.
+// onLevel reçoit le volume et la durée. finish() renvoie { notes, sound }.
 export async function listen(stream, onLevel, onProgress) {
   const ctx = new AudioContext({ sampleRate: SR });
   await ctx.resume();
   const job = startJob(onProgress);
   const src = ctx.createMediaStreamSource(stream), proc = ctx.createScriptProcessor(4096, 1, 1);
+  const sound = []; // 16 bits : deux fois moins de mémoire
   let seconds = 0;
   proc.onaudioprocess = (e) => {
     const x = e.inputBuffer.getChannelData(0).slice();
     let s = 0; for (let i = 0; i < x.length; i++) s += x[i] * x[i];
     seconds += x.length / SR;
     onLevel(Math.sqrt(s / x.length), seconds);
+    sound.push(Int16Array.from(x, (v) => Math.max(-1, Math.min(1, v)) * 32767));
     job.add(x);
   };
   src.connect(proc).connect(ctx.destination); // nécessaire pour que Safari appelle onaudioprocess
   const stop = () => { proc.onaudioprocess = null; proc.disconnect(); src.disconnect(); if (ctx.state !== 'closed') ctx.close(); };
-  return { stop, finish: () => { stop(); return job.finish(); } };
+  return { stop, finish: async () => { stop(); return { notes: await job.finish(), sound }; } };
 }
 
-// Fait commencer le morceau à sa première note (on lance souvent la musique après l'écoute).
-export function trimStart(notes) {
-  const t = notes.length ? notes[0].start : 0;
-  return notes.map((n) => ({ ...n, start: n.start - t, end: n.end - t }));
+// Fait commencer le morceau à sa première note (on joue souvent un peu après le début de l'écoute),
+// et coupe le son au même endroit. Renvoie { notes, sound } avec sound en fichier WAV.
+const BEFORE = 0.15; // secondes gardées avant la première attaque
+const AFTER = 2;     // et après la dernière note
+export function trimTake({ notes, sound }) {
+  if (!notes.length) return { notes, sound: null };
+  const from = Math.round(Math.max(0, notes[0].start - BEFORE) * SR), t = from / SR;
+  const end = notes.reduce((m, n) => Math.max(m, n.end), 0);
+  return {
+    notes: notes.map((n) => ({ ...n, start: n.start - t, end: n.end - t })),
+    sound: wav(sound, from, Math.round((end + AFTER) * SR)),
+  };
+}
+
+// Fichier WAV mono 16 bits à partir de morceaux Int16Array, de l'échantillon from à l'échantillon to.
+function wav(chunks, from, to) {
+  const parts = [];
+  let at = 0, length = 0, peak = 1;
+  for (const c of chunks) {
+    const part = c.subarray(Math.max(0, from - at), Math.max(0, to - at));
+    at += c.length;
+    if (!part.length) continue;
+    parts.push(part); length += part.length;
+    for (const v of part) peak = Math.max(peak, Math.abs(v));
+  }
+  const gain = Math.min(20, 29000 / peak); // le micro d'un téléphone enregistre très bas
+  const h = new DataView(new ArrayBuffer(44));
+  const text = (o, s) => [...s].forEach((c, i) => h.setUint8(o + i, c.charCodeAt(0)));
+  text(0, 'RIFF'); h.setUint32(4, 36 + length * 2, true); text(8, 'WAVEfmt ');
+  h.setUint32(16, 16, true); h.setUint16(20, 1, true); h.setUint16(22, 1, true);
+  h.setUint32(24, SR, true); h.setUint32(28, SR * 2, true); h.setUint16(32, 2, true); h.setUint16(34, 16, true);
+  text(36, 'data'); h.setUint32(40, length * 2, true);
+  return new Blob([h, ...parts.map((p) => p.map((v) => v * gain))], { type: 'audio/wav' });
 }
 
 // Trie les notes et empêche une note de chevaucher sa propre répétition.
