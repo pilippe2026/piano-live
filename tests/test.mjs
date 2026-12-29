@@ -159,3 +159,60 @@ console.log('Tous les tests passent.');
   assert.deepEqual(back.map(key).sort(), notes.map(key).sort());
   console.log('Export MIDI OK');
 }
+
+// Fichier MIDI avec un message système avant la première note : le temps ne doit pas être décalé
+{
+  const track = [0, 0xf0, 3, 0x43, 0x10, 0xf7, 0, 0x90, 60, 80, 0x83, 0x60, 0x80, 60, 0, 0, 0xff, 0x2f, 0];
+  const file = new Uint8Array([0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 0, 0, 1, 1, 0xe0, 0x4d, 0x54, 0x72, 0x6b, 0, 0, 0, track.length, ...track]);
+  assert.deepEqual(parseMidi(file.buffer).map((n) => [n.midi, n.start, n.end]), [[60, 0, 0.5]]);
+}
+
+// Partition : temps, mesures, mains, tonalité et durées
+{
+  const { buildScore, spell, findKey } = await import('../src/score.js');
+  const { clusters, trackBeats } = await import('../src/rhythm.js');
+  assert.deepEqual(spell(66, 1), { step: 'F', alter: 1, octave: 4 });
+  assert.deepEqual(spell(70, -1), { step: 'B', alter: -1, octave: 4 });
+  assert.deepEqual(spell(71, -6), { step: 'C', alter: -1, octave: 5 });
+  assert.deepEqual(spell(60, 7), { step: 'B', alter: 1, octave: 3 });
+  // Valse en sol : basse, accord, accord ; mélodie en noires et croches ; jeu un peu irrégulier.
+  let seed = 7; const jitter = () => ((seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5) * 0.03;
+  const notes = [], beat = 0.5, add = (midi, at, len, velocity = 70) => {
+    const start = 1 + at * beat + jitter(); notes.push({ midi, start, end: start + len * beat * 0.95, velocity });
+  };
+  const bars = [[43, [59, 62], [74, 71, 74, 79]], [50, [57, 60], [78, 76, 74, 72]], [43, [59, 62], [71, 72, 74, 71]], [38, [54, 60], [69, 71, 72, 69]]];
+  for (let r = 0; r < 4; r++) bars.forEach(([bass, chord, tune], i) => {
+    const at = (r * 4 + i) * 3;
+    add(bass, at, 1, 85); for (const b of [1, 2]) for (const m of chord) add(m, at + b, 0.8, 50);
+    add(tune[0], at, 1, 90); add(tune[1], at + 1, 0.5, 80); add(tune[2], at + 1.5, 0.5, 80); add(tune[3], at + 2, 1, 80);
+  });
+  notes.sort((a, b) => a.start - b.start);
+  const beats = trackBeats(clusters(notes));
+  const steps = beats.slice(1).map((b, i) => b - beats[i]);
+  assert.ok(steps.every((s) => Math.abs(s - beat) < 0.06), 'un temps toutes les 0,5 s');
+  assert.equal(findKey(notes), 1);
+  const s = buildScore(notes, { title: 'Valse <1> & "2"' });
+  assert.equal(s.meter, '3/4');
+  assert.ok(Math.abs(s.bpm - 120) <= 3);
+  assert.equal(s.bars, 16);
+  assert.ok(s.xml.includes('Valse &#60;1&#62; &#38; &#34;2&#34;'));
+  assert.ok(!/undefined|NaN/.test(s.xml));
+  const first = s.xml.match(/<measure number="1">.*?<\/measure>/)[0];
+  const staff = (n) => [...first.matchAll(/<note>.*?<\/note>/g)].map((m) => m[0]).filter((x) => x.includes(`<staff>${n}</staff>`));
+  assert.deepEqual(staff(1).map((x) => x.match(/<type>(.*?)</)[1]), ['quarter', 'eighth', 'eighth', 'quarter']);
+  assert.equal(staff(2).filter((x) => !x.includes('<chord/>')).length, 3);
+  // Quels que soient les réglages, chaque portée remplit exactement sa mesure.
+  for (const meter of ['auto', '2/4', '3/4', '4/4', '6/8', '9/8']) for (const speed of [0.5, 1, 2]) for (const shift of [0, 1, 2]) {
+    const { xml } = buildScore(notes, { meter, speed, shift });
+    assert.ok(!/undefined|NaN/.test(xml));
+    for (const m of xml.match(/<measure[\s\S]*?<\/measure>/g)) {
+      const [, right, size, left] = m.match(/([\s\S]*)<backup><duration>(\d+)<\/duration><\/backup>([\s\S]*)/);
+      for (const part of [right, left]) {
+        const sum = [...part.matchAll(/<note>(<chord\/>)?.*?<duration>(\d+)/g)].reduce((t, x) => t + (x[1] ? 0 : Number(x[2])), 0);
+        assert.equal(sum, Number(size), `${meter} ${speed} ${shift}`);
+      }
+    }
+  }
+  buildScore([{ midi: 60, start: 0, end: 1, velocity: 60 }]); // une seule note suffit
+  console.log('Partition : temps, mesures, mains et tonalité OK');
+}

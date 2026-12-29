@@ -45,7 +45,8 @@ export function parseMidi(arrayBuffer) {
           pos += mlen;
         }
       } else if (status === 0xf0 || status === 0xf7) {
-        pos += vlq();
+        const skip = vlq(); // à lire avant : vlq avance déjà pos
+        pos += skip;
       } else {
         const kind = status & 0xf0;
         const a = u8();

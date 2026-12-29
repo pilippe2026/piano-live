@@ -10,7 +10,7 @@ Application web installable (PWA), hébergée gratuitement sur GitHub Pages, san
 | Écouter une musique | Le micro écoute une musique jouée dans la pièce, puis ses notes et accords s'affichent, prêts à jouer |
 | Ouvrir un fichier (MP3, M4A, WAV, MIDI) | Même résultat à partir d'un fichier, avec le son d'origine ou un son de piano |
 | Jouer en direct | On joue, on touche « J'ai fini de jouer », puis ses notes s'affichent. Même moteur que l'écoute d'une musique |
-| Mes morceaux | Les morceaux enregistrés sur l'appareil : ouvrir, renommer, exporter en MIDI, supprimer |
+| Mes morceaux | Les morceaux enregistrés sur l'appareil : ouvrir, renommer, exporter en partition (PDF) ou en MIDI, supprimer |
 
 Les morceaux se lisent avec pause, retour de 5 s et vitesse 100 / 75 / 50 %.
 
@@ -33,6 +33,13 @@ Mesure sur 8 extraits de 40 s de vrais enregistrements (jeu de test MAESTRO), so
 
 Enregistrements d'un vrai piano à queue : Salamander Grand Piano V3, d'Alexander Holm, licence CC BY 3.0 (détails et modifications dans `vendor/piano/LICENSE`).
 L'auteur doit rester cité dans l'application (bas de « Mes morceaux »).
+
+## Partition
+
+`src/rhythm.js` retrouve les temps et les mesures, `src/score.js` écrit le MusicXML (rythme, deux mains, tonalité), Verovio (licence LGPL 3.0, `vendor/verovio`) le grave et `src/pdf.js` en fait un PDF A4.
+Mesure sur 37 enregistrements de pianistes (jeu ASAP, répertoire classique difficile), une minute environ par morceau : temps justes à 60 % (F1, à 70 ms près), 72 % en acceptant une notation deux ou trois fois plus lente ou plus rapide ; mesure à trois temps ou non : juste 31 fois sur 37 ; armure juste 27 fois sur 37.
+L'utilisateur peut corriger la mesure, la longueur des notes et le premier temps ; ses réglages sont gardés avec le morceau.
+Une seule voix par main : une note tenue sous une mélodie est raccourcie.
 
 ## Mettre en ligne (GitHub Pages)
 
@@ -66,6 +73,7 @@ Ils tournent aussi à chaque envoi sur GitHub (onglet « Actions »).
 - `index.html`, `manifest.webmanifest`, `sw.js` : page, installation et mode hors ligne
 - `src/names.js` : noms des notes et numéros de touche
 - `src/sound.js` : son du piano
+- `src/rhythm.js`, `src/score.js`, `src/score-worker.js`, `src/pdf.js` : partition
 - `src/store.js` : morceaux enregistrés sur l'appareil (IndexedDB)
 - `src/midi.js` : lecture et écriture de fichiers MIDI
 - `src/transcribe.js` : fichier audio ou micro vers notes, puis reconnaissance des accords
