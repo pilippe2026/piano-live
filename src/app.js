@@ -3,8 +3,9 @@ import { parseMidi, writeMidi } from './midi.js';
 import { decodeAudio, transcribe, listen, cancelJob, trimTake, findChords, MAX_MIN } from './transcribe.js';
 import { SR } from './engine.js';
 import { loadPiano, createOutput, playNote } from './sound.js';
-import { saveSong, listSongs, getSound, updateSong, deleteSong } from './store.js';
+import { saveSong, listSongs, getSound, updateSong, moveSongs, deleteSong } from './store.js';
 import { familyCode, showCode, readCode, serverState, createFamily, joinFamily, leaveFamily, sync } from './family.js';
+import { foldersOf, matches, sameName } from './folders.js';
 import { makePdf } from './pdf.js';
 import { VERSION, followUpdates } from './version.js';
 import { drawKeyboard, drawNotes, viewFor, FULL_VIEW, FIRST, LAST } from './piano.js';
@@ -405,6 +406,7 @@ function askName(title, value, refuse, action) {
   $('nametitle').textContent = title;
   $('namerefuse').hidden = !refuse;
   nameInput.value = value;
+  nameInput.setAttribute('aria-label', title);
   nameError.hidden = true;
   nameBox.returnValue = '';
   nameBox.showModal();
@@ -420,9 +422,9 @@ function askName(title, value, refuse, action) {
       try { await action(name); nameBox.close('ok'); }
       catch (err) {
         console.error(err);
-        nameError.textContent = err.name === 'QuotaExceededError'
+        nameError.textContent = err.userMessage || (err.name === 'QuotaExceededError'
           ? 'Il n’y a plus assez de place sur l’appareil. Supprimez un morceau, puis réessayez.'
-          : 'Le morceau n’a pas pu être enregistré. Réessayez.';
+          : 'L’enregistrement n’a pas abouti. Réessayez.');
         nameError.hidden = false;
       }
       busy = false;
@@ -474,7 +476,7 @@ async function deliver(blob, title, extension) {
 let exported = null;
 function openExport(s, manage = false) { // manage : depuis la liste, on peut aussi renommer et supprimer
   exported = s;
-  $('rename').hidden = $('remove').hidden = !manage;
+  $('move').hidden = $('rename').hidden = $('remove').hidden = !manage;
   $('exporttitle').textContent = s.name;
   $('exportbox').showModal();
 }
@@ -488,14 +490,22 @@ $('rename').addEventListener('click', async () => {
 $('remove').addEventListener('click', () => {
   const s = exported;
   $('exportbox').close();
-  $('deltext').textContent = `« ${s.name} » sera effacé ${familyCode() ? 'pour toute la famille' : 'de cet appareil'}.`;
+  askDelete('Supprimer ce morceau ?', `« ${s.name} » sera effacé ${familyCode() ? 'pour toute la famille' : 'de cet appareil'}.`, async () => {
+    await deleteSong(s.id, !!familyCode());
+    if (s.folder) setEmpty([...emptyFolders, s.folder]); // le dossier reste, même vide
+    refreshList(); syncNow();
+  });
+});
+// Demande confirmation, puis lance action()
+function askDelete(title, text, action) {
+  $('deltitle').textContent = title;
+  $('deltext').textContent = text;
   $('delok').onclick = async () => {
     $('delbox').close();
-    try { await deleteSong(s.id, !!familyCode()); } catch (e) { libraryError(e); return; }
-    refreshList(); syncNow();
+    try { await action(); } catch (e) { libraryError(e); }
   };
   $('delbox').showModal();
-});
+}
 $('exportclose').addEventListener('click', () => $('exportbox').close());
 $('tomidi').addEventListener('click', () => {
   $('exportbox').close();
@@ -602,12 +612,57 @@ const el = (tag, props, ...children) => {
   return e;
 };
 
+// ---------- Dossiers ----------
+let songs = [];              // morceaux de l'appareil, relus à chaque changement
+let folder = '';             // dossier ouvert, '' = tous les morceaux
+const searchInput = $('search');
+const EMPTY = 'pl-dossiers'; // dossiers encore vides, sur cet appareil seulement
+let emptyFolders = [];
+try { emptyFolders = JSON.parse(localStorage.getItem(EMPTY)) || []; } catch (_) {}
+function setEmpty(names) {
+  emptyFolders = [...new Set(names)];
+  try { localStorage.setItem(EMPTY, JSON.stringify(emptyFolders)); } catch (_) {}
+}
+const folders = () => foldersOf(songs, emptyFolders);
+const plural = (n) => (n ? `${n} morceau${n > 1 ? 'x' : ''}` : 'Vide');
+
 async function showList() {
-  const songs = await listSongs();
-  $('empty').hidden = songs.length > 0;
-  list.replaceChildren(...songs.map((s) => {
+  songs = await listSongs();
+  const used = new Set(songs.map((s) => s.folder));
+  if (emptyFolders.some((f) => used.has(f))) setEmpty(emptyFolders.filter((f) => !used.has(f)));
+  if (folder && !folders().some((f) => f.name === folder)) folder = ''; // renommé ou vidé par un proche
+  drawList();
+}
+
+function drawList() {
+  const query = searchInput.value.trim();
+  $('libback').hidden = !folder;
+  $('libtitle').textContent = folder || 'Mes morceaux';
+  searchInput.placeholder = folder ? 'Rechercher dans ce dossier' : 'Rechercher un morceau';
+  searchInput.setAttribute('aria-label', searchInput.placeholder);
+  $('libtools').hidden = !!query;
+  $('foldernew').hidden = !!folder;
+  $('folderadd').hidden = $('foldername').hidden = $('folderdel').hidden = !folder;
+  library.classList.toggle('inside', !!folder || !!query); // la place va aux morceaux
+  $('credit').hidden = !!folder || !!query;
+
+  // Depuis « Mes morceaux », la recherche porte aussi sur les morceaux déjà rangés.
+  const shown = songs.filter((s) => (folder ? s.folder === folder : query || !s.folder) && matches(s.name, query));
+  const dirs = folder ? [] : folders().filter((f) => matches(f.name, query));
+  $('empty').hidden = shown.length + dirs.length > 0;
+  $('empty').textContent = query ? `Aucun résultat pour « ${query} »${folder ? ' dans ce dossier' : ''}.`
+    : folder ? 'Ce dossier est vide.'
+    : 'Aucun morceau pour l’instant. Touchez « Écouter » à l’accueil, puis « Enregistrer ».';
+  list.replaceChildren(...dirs.map((f) => {
+    const b = el('button', { className: 'song folder' });
+    b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h5.2l2.2 2.4H20a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/></svg>';
+    b.append(el('span', {}, el('b', { textContent: f.name }), el('span', { textContent: plural(f.count) })));
+    b.onclick = () => openFolder(f.name);
+    return el('li', {}, b);
+  }), ...shown.map((s) => {
     const day = new Date(s.date).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
-    const openBtn = el('button', { className: 'song' }, el('b', { textContent: s.name }), el('span', { textContent: `${day} · ${clock(s.duration)}` }));
+    const where = !folder && s.folder ? `${s.folder} · ` : '';
+    const openBtn = el('button', { className: 'song' }, el('b', { textContent: s.name }), el('span', { textContent: `${where}${day} · ${clock(s.duration)}` }));
     openBtn.onclick = () => openSaved(s);
     const more = el('button', { className: 'more', textContent: '⋯' });
     more.setAttribute('aria-label', `Options de ${s.name}`);
@@ -615,6 +670,98 @@ async function showList() {
     return el('li', {}, openBtn, more);
   }));
 }
+function openFolder(name) {
+  folder = name;
+  searchInput.value = '';
+  drawList();
+  library.scrollTop = 0;
+}
+searchInput.addEventListener('input', () => { drawList(); library.scrollTop = 0; });
+searchInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') searchInput.blur(); }); // referme le clavier du téléphone
+$('libback').addEventListener('click', () => openFolder(''));
+
+// Range des morceaux ; un dossier qui se vide reste affiché ici.
+async function putInFolder(moved, name) {
+  await moveSongs(moved.map((s) => s.id), name);
+  setEmpty([...emptyFolders, ...moved.map((s) => s.folder).filter((f) => f && f !== name)]);
+}
+// Demande le nom d'un dossier, puis lance action(nom). Deux dossiers ne peuvent pas porter le même nom.
+const askFolder = (title, value, action) => askName(title, value, false, async (name) => {
+  if (folders().some((f) => f.name !== value && sameName(f.name, name))) {
+    throw Object.assign(new Error('nom déjà pris'), { userMessage: 'Un dossier porte déjà ce nom.' });
+  }
+  await action(name);
+});
+const libraryChanged = () => { syncNow(); return refreshList(); };
+
+$('foldernew').addEventListener('click', () => askFolder('Nouveau dossier', '', (name) => {
+  setEmpty([...emptyFolders, name]);
+  openFolder(name);
+}));
+$('foldername').addEventListener('click', () => {
+  const old = folder;
+  askFolder('Renommer le dossier', old, async (name) => {
+    if (name === old) return;
+    await moveSongs(songs.filter((s) => s.folder === old).map((s) => s.id), name);
+    setEmpty([...emptyFolders.filter((f) => f !== old), name]); // retiré par showList s'il contient des morceaux
+    folder = name;
+    await libraryChanged();
+  });
+});
+$('folderdel').addEventListener('click', () => {
+  const name = folder, count = songs.filter((s) => s.folder === name).length;
+  askDelete('Supprimer ce dossier ?', count
+    ? `« ${name} » sera supprimé${familyCode() ? ' pour toute la famille' : ''}. ${count > 1 ? `Ses ${count} morceaux sont conservés et reviennent` : 'Son morceau est conservé et revient'} dans « Mes morceaux ».`
+    : `« ${name} » est vide.`, async () => {
+    await moveSongs(songs.filter((s) => s.folder === name).map((s) => s.id), '');
+    setEmpty(emptyFolders.filter((f) => f !== name));
+    folder = '';
+    libraryChanged();
+  });
+});
+
+// Ranger un morceau, depuis ses options
+$('move').addEventListener('click', () => {
+  const s = exported;
+  $('exportbox').close();
+  const choose = async (name) => {
+    $('movebox').close();
+    try { await putInFolder([s], name); libraryChanged(); } catch (e) { libraryError(e); }
+  };
+  const choice = (name, text) => {
+    const here = (s.folder || '') === name;
+    return el('button', { textContent: here ? `✓ ${text}` : text, disabled: here, onclick: () => choose(name) });
+  };
+  $('movelist').replaceChildren(...folders().map((f) => choice(f.name, f.name)), ...(s.folder ? [choice('', 'Sortir du dossier')] : []));
+  $('movenew').onclick = () => {
+    $('movebox').close();
+    askFolder('Nouveau dossier', '', async (name) => { await putInFolder([s], name); await libraryChanged(); });
+  };
+  $('movebox').showModal();
+});
+$('moveclose').addEventListener('click', () => $('movebox').close());
+
+// Ajouter plusieurs morceaux au dossier ouvert : d'abord ceux qui ne sont pas rangés
+$('folderadd').addEventListener('click', () => {
+  const name = folder;
+  const others = songs.filter((s) => s.folder !== name).sort((a, b) => !!a.folder - !!b.folder);
+  const boxes = others.map(() => el('input', { type: 'checkbox' }));
+  const count = () => { $('pickok').disabled = !boxes.some((b) => b.checked); };
+  $('picktitle').textContent = `Ajouter à « ${name} »`;
+  $('picklist').replaceChildren(...(others.length ? others.map((s, i) => el('label', {}, boxes[i],
+    el('span', { className: 'song' }, el('b', { textContent: s.name }), el('span', { textContent: s.folder ? `Dans ${s.folder}` : 'Non rangé' }))))
+    : [el('p', { textContent: 'Aucun autre morceau à ajouter.' })]));
+  $('picklist').onchange = count;
+  count();
+  $('pickform').onsubmit = async (e) => {
+    e.preventDefault();
+    $('pickbox').close();
+    try { await putInFolder(others.filter((_, i) => boxes[i].checked), name); libraryChanged(); } catch (err) { libraryError(err); }
+  };
+  $('pickbox').showModal();
+  $('pickbox').scrollTop = 0;
+});
+$('pickcancel').addEventListener('click', () => $('pickbox').close());
 
 // Les deux derniers morceaux, à un appui de l'accueil
 async function showRecent() {
@@ -646,13 +793,13 @@ async function openSaved(s) {
     openSong({ ...s, sound: sound || null, saved: true });
   } catch (e) { if (!library.open) library.showModal(); libraryError(e); }
 }
-$('mine').addEventListener('click', () => { library.showModal(); refreshList(); showFamily(); syncNow(); });
+$('mine').addEventListener('click', () => { searchInput.value = ''; library.showModal(); refreshList(); showFamily(); syncNow(); });
 $('libclose').addEventListener('click', () => library.close());
 $('delcancel').addEventListener('click', () => $('delbox').close());
 try { localStorage.removeItem('pl-sens'); } catch (_) {} // réglage des versions 0.7 à 0.13, devenu inutile
 
 // Toucher à côté d'une fenêtre la ferme
-for (const box of [library, $('exportbox')]) box.addEventListener('click', (e) => {
+for (const box of [library, $('exportbox'), $('movebox')]) box.addEventListener('click', (e) => {
   const r = box.getBoundingClientRect();
   if (e.target === box && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) box.close();
 });

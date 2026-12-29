@@ -232,3 +232,14 @@ console.log('Tous les tests passent.');
   for (const w of WORLDS) assert.ok(page.includes(`[data-id="${w.id}"]`), w.id);
   assert.ok(sw.includes('./src/worlds.js'));
 }
+// --- Dossiers et recherche ---
+{
+  const { foldersOf, matches, sameName } = await import('../src/folders.js');
+  assert.ok(matches('Prélude à l’après-midi', "apres-midi prelude"));
+  assert.ok(matches('Chœur des esclaves', 'choeur') && matches('Tout', ''));
+  assert.ok(!matches('Clair de lune', 'lune soleil'));
+  assert.ok(sameName('Été', 'ete'));
+  assert.deepEqual(foldersOf([{ folder: 'Noël' }, { folder: 'Bach' }, { folder: 'Noël' }, { folder: '' }, {}], ['Écoles', 'Bach']),
+    [{ name: 'Bach', count: 1 }, { name: 'Écoles', count: 0 }, { name: 'Noël', count: 2 }]);
+  console.log('Dossiers et recherche : corrects');
+}

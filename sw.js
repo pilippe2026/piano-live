@@ -2,7 +2,7 @@
    Le code est mis en cache à l'installation de chaque version (nom de cache = version) puis servi tout de suite
    depuis l'appareil : l'application s'ouvre vite et marche hors ligne (le micro et les fichiers MIDI n'ont pas
    besoin du réseau). Une nouvelle version = un nouveau nom de cache : penser à changer CACHE à chaque version. */
-const CACHE = 'piano-live-v0.19';
+const CACHE = 'piano-live-v0.20';
 // Moteur de reconnaissance (environ 35 Mo en tout) et gravure des partitions (8 Mo) : gardé d'une version à l'autre, chargé à la première
 // analyse. Changer ce nom seulement si un fichier de vendor/ort, vendor/transkun ou vendor/verovio change.
 const ENGINE = 'piano-live-moteur-1';
@@ -11,7 +11,7 @@ const SOUND = 'piano-live-son-1';
 const SAMPLES = ['p', 'f'].flatMap((l) => Array.from({ length: 30 }, (_, i) => `./vendor/piano/${l}${21 + i * 3}.mp3`));
 const CODE = [
   './', './index.html', './manifest.webmanifest',
-  './src/app.js', './src/names.js', './src/version.js', './src/midi.js', './src/piano.js', './src/worlds.js', './src/sound.js', './src/store.js', './src/family.js', './src/pdf.js', './src/rhythm.js', './src/score.js', './src/score-worker.js', './src/transcribe.js',
+  './src/app.js', './src/names.js', './src/version.js', './src/midi.js', './src/piano.js', './src/worlds.js', './src/sound.js', './src/store.js', './src/family.js', './src/folders.js', './src/pdf.js', './src/rhythm.js', './src/score.js', './src/score-worker.js', './src/transcribe.js',
   './src/engine.js', './src/ai-worker.js',
   './assets/fonts/outfit-latin-500-normal.woff2',
   './assets/icon-192.png', './assets/icon-512.png',
