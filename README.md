@@ -1,6 +1,6 @@
 # Piano Live
 
-Clavier de piano 88 touches en bas de l'écran, notes qui défilent au-dessus, en direct avec le son écouté.
+Clavier de piano 88 touches en bas de l'écran, notes qui défilent au-dessus, à partir du son écouté.
 Application web installable (PWA), hébergée gratuitement sur GitHub Pages, sans App Store.
 
 ## Modes
@@ -9,7 +9,8 @@ Application web installable (PWA), hébergée gratuitement sur GitHub Pages, san
 |---|---|
 | Écouter une musique | Le micro écoute une musique jouée dans la pièce, puis ses notes et accords s'affichent, prêts à jouer |
 | Ouvrir un fichier (MP3, M4A, WAV, MIDI) | Même résultat à partir d'un fichier, avec le son d'origine ou un son de piano |
-| Jouer en direct | Les notes jouées s'affichent environ 0,2 s après l'attaque |
+| Jouer en direct | On joue, on touche « J'ai fini de jouer », puis ses notes s'affichent. Même moteur que l'écoute d'une musique |
+| Mes morceaux | Les morceaux enregistrés sur l'appareil : ouvrir, renommer, supprimer |
 
 Les morceaux se lisent avec pause, retour de 5 s et vitesse 100 / 75 / 50 %.
 
@@ -23,11 +24,15 @@ Mesure sur 8 extraits de 40 s de vrais enregistrements (jeu de test MAESTRO), so
 | Basic Pitch (jusqu'à la v0.11) | 69 % | 45 % |
 | Transkun (v0.12) | 98 % | 88 % |
 
-- « Jouer en direct » utilise Onsets and Frames (Google Magenta, licence Apache 2.0), qui avance image par image. Sur les mêmes extraits au micro simulé : 86 % (F1) et 0,16 s de retard médian, contre 21 % et 1 s pour la détection de la v0.12.
-- `vendor/onsets-frames/live.onnx` contient les poids `onsets_frames_uni` de Magenta.js, sans la partie vélocité, convertis en ONNX et en partie en 8 bits.
-- Les moteurs pèsent environ 55 Mo en tout. Chacun est téléchargé à sa première utilisation, puis gardé sur l'appareil.
+- Le moteur pèse environ 35 Mo. Il est téléchargé à sa première utilisation, puis gardé sur l'appareil.
+- L'affichage pendant le jeu (v0.13, Onsets and Frames, F1 86 %) a été retiré en v0.14 : trop de fausses notes.
 - `net.onnx` et `heads.onnx` sont les poids `2.0.pt` du paquet PyPI `transkun` 2.0.1 convertis en ONNX, avec les multiplications de matrices en 8 bits. `score.onnx` est la partie qui note chaque durée possible.
 - `sw.js` ajoute les en-têtes COOP et COEP, sans lesquels le navigateur limite le calcul à un seul cœur.
+
+## Son du piano
+
+Enregistrements d'un vrai piano à queue : Salamander Grand Piano V3, d'Alexander Holm, licence CC BY 3.0 (détails et modifications dans `vendor/piano/LICENSE`).
+L'auteur doit rester cité dans l'application (bas de « Mes morceaux »).
 
 ## Mettre en ligne (GitHub Pages)
 
@@ -38,7 +43,7 @@ Mesure sur 8 extraits de 40 s de vrais enregistrements (jeu de test MAESTRO), so
 ## Installer sur iPhone, iPad, Android ou ordinateur
 
 Ouvrir l'adresse dans Safari (iPhone, iPad) ou Chrome (Android, ordinateur), puis « Ajouter à l'écran d'accueil » ou « Installer ».
-Rien n'est envoyé sur GitHub : le son du micro est analysé sur l'appareil et n'est jamais enregistré.
+Rien n'est envoyé sur GitHub : le son du micro est analysé sur l'appareil. Il n'est gardé, sur l'appareil aussi, que si l'on enregistre le morceau.
 
 ## Lancer en local
 
@@ -60,7 +65,8 @@ Ils tournent aussi à chaque envoi sur GitHub (onglet « Actions »).
 
 - `index.html`, `manifest.webmanifest`, `sw.js` : page, installation et mode hors ligne
 - `src/names.js` : noms des notes et numéros de touche
-- `src/live.js`, `src/live-engine.js`, `src/live-worker.js` : micro vers notes, en direct
+- `src/sound.js` : son du piano
+- `src/store.js` : morceaux enregistrés sur l'appareil (IndexedDB)
 - `src/midi.js` : lecteur de fichiers MIDI
 - `src/transcribe.js` : fichier audio ou micro vers notes, puis reconnaissance des accords
 - `src/engine.js`, `src/ai-worker.js` : calculs autour du modèle, exécutés dans un fil séparé
@@ -74,7 +80,7 @@ Changer le nom du cache dans `sw.js` (`CACHE`), sinon les appareils gardent l'an
 ## Limites connues
 
 - Le modèle ne connaît que le piano : avec une voix, une basse ou une batterie, des notes sont fausses ou manquent.
-- L'écoute d'une musique donne ses notes à la fin, pas en direct : le modèle a besoin de fenêtres de 16 s.
+- Le micro donne les notes à la fin, pas pendant le jeu : le modèle a besoin de fenêtres de 16 s.
 - Pas de contenu Spotify : son flux audio est protégé et ses conditions interdisent l'analyse. Sources possibles : micro, fichiers de l'utilisateur, fichiers MIDI.
 
 ## Pistes

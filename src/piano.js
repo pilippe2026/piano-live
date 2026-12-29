@@ -114,23 +114,19 @@ export function drawKeyboard(ctx, top, width, height, active, view, safeBottom =
 }
 
 // Dessine les notes entre ceiling (bas du bandeau) et le clavier.
-// mode 'live' : les notes passées montent depuis le clavier.
-// mode 'play' : les notes futures descendent vers le clavier.
-export function drawNotes(ctx, notes, now, ceiling, top, width, pxPerSec, mode, view) {
+// Les notes à venir descendent vers le clavier.
+export function drawNotes(ctx, notes, now, ceiling, top, width, pxPerSec, view) {
   const keys = new Map(visibleKeys(view, width).map((k) => [k.midi, k]));
   ctx.save();
   ctx.beginPath();
   ctx.rect(0, ceiling, width, top - ceiling);
   ctx.clip();
   for (const n of notes) {
-    const end = n.end ?? now;
-    const y1 = top - (mode === 'live' ? now - n.start : n.start - now) * pxPerSec;
-    const y2 = top - (mode === 'live' ? now - end : end - now) * pxPerSec;
-    const yTop = Math.min(y1, y2), yBot = Math.max(y1, y2);
+    const yBot = top - (n.start - now) * pxPerSec, yTop = top - (n.end - now) * pxPerSec;
     if (yBot < ceiling || yTop > top) continue;
     const k = keys.get(n.midi);
     if (!k) continue;
-    const on = n.start <= now && now < end;
+    const on = n.start <= now && now < n.end;
     const gap = Math.min(4, k.w * 0.12), w = k.w - 2 * gap;
     const h = Math.max(6, yBot - yTop - 3); // 3 px de jour entre deux notes répétées
     const c = tone(k, width);
@@ -148,8 +144,8 @@ export function drawNotes(ctx, notes, now, ceiling, top, width, pxPerSec, mode, 
     roundRect(ctx, k.x + gap, yTop, w, h, Math.min(w / 2, 8));
     ctx.shadowBlur = 0;
     // Nom de la note à jouer, en bas de sa barre, quand la place suffit
-    const label = mode === 'play' && midiToName(n.midi).replace(/-?\d+$/, '');
-    if (label && h >= 16) {
+    const label = midiToName(n.midi).replace(/-?\d+$/, '');
+    if (h >= 16) {
       const size = Math.min(13, (w - 2) / (label.length * 0.62));
       if (size >= 8) {
         ctx.fillStyle = '#10142c';
