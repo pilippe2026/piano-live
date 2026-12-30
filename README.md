@@ -13,6 +13,27 @@ Application web installable (PWA), hébergée gratuitement sur GitHub Pages, san
 
 Les morceaux se lisent avec pause, retour de 5 s et vitesse 100 / 75 / 50 %. Toucher les notes lance la lecture ou la met en pause (espace et flèche gauche sur ordinateur).
 
+## Apprendre un morceau
+
+Le bouton « Apprendre » du lecteur propose deux façons de travailler, sur un passage répété en boucle ou sur tout le morceau, à deux mains ou une seule :
+
+- **Avec l'app** : la musique défile et l'app joue les deux mains, la vôtre ou l'autre. Le tempo peut monter de 50 à 100 %, par pas de 10 % à chaque tour.
+- **L'app m'écoute** (piano seulement) : le morceau s'arrête sur chaque note ou accord et n'avance que lorsqu'il l'entend au micro. Les bonnes touches passent au vert ; « Passer cette note » avance à la main.
+
+La séparation des mains est estimée (`splitHands` de `src/score.js`) : elle peut se tromper quand les mains se croisent.
+
+L'écoute utilise Onsets and Frames (Google Magenta, licence Apache 2.0, 20 Mo téléchargés à la première utilisation). Ce modèle se trompait trop quand il devait deviner les notes ; ici, `src/follow.js` ne lui demande que les notes attendues.
+Mesure sur 70 s de 8 enregistrements de concert (jeu de test MAESTRO), son de micro de téléphone simulé, deux niveaux de bruit :
+
+| Mesure | Peu de bruit | Plus de bruit |
+|---|---|---|
+| Notes attendues entendues | 97 % | 96 % |
+| Étapes bloquées alors que la note est jouée, hors étude la plus rapide | 5 % | 7 % |
+| Étape à un ou deux demi-tons près acceptée à tort | 3 sur 773 | 5 sur 773 |
+
+Une note à l'octave est plus souvent confondue (3 à 6 %). Dans un passage très rapide (Schubert, op. 90 n° 4), une étape sur trois bloque au tempo de concert. Pas encore mesuré : un vrai téléphone, un débutant, un piano désaccordé.
+Une note jouée mais pas entendue est rattrapée quand les deux étapes suivantes le sont.
+
 ## Reconnaissance des notes
 
 Les musiques écoutées et les fichiers sont transcrits sur l'appareil par Transkun v2 (Yujia Yan, licence MIT), un modèle spécialisé dans le piano, exécuté par ONNX Runtime Web.
@@ -110,6 +131,8 @@ Ils tournent aussi à chaque envoi sur GitHub (onglet « Actions »).
 - `src/midi.js` : lecture et écriture de fichiers MIDI
 - `src/transcribe.js` : fichier audio ou micro vers notes, puis reconnaissance des accords
 - `src/engine.js`, `src/ai-worker.js` : calculs autour du modèle, exécutés dans un fil séparé
+- `src/practice.js` : mains et passages à répéter
+- `src/follow.js`, `src/live.js`, `src/live-engine.js`, `src/live-worker.js` : écoute qui attend la bonne note
 - `src/piano.js` : géométrie et dessin du clavier et des notes
 - `src/tab.js`, `src/guitar.js` : doigtés de guitare ; dessin de la tablature et du manche
 - `src/worlds.js` : univers visuels (nuit, pluie, lanternes) ; leurs couleurs de boutons sont dans `index.html`
@@ -123,11 +146,11 @@ L'accueil affiche la version et la compare à celle en ligne. Une nouvelle versi
 ## Limites connues
 
 - Le modèle ne connaît que le piano : avec une voix, une basse ou une batterie, des notes sont fausses ou manquent.
-- Le micro donne les notes à la fin, pas pendant le jeu : le modèle a besoin de fenêtres de 16 s.
+- « Écouter » donne les notes à la fin, pas pendant le jeu : le modèle a besoin de fenêtres de 16 s.
 - Guitare : accordage standard seulement, sans capodastre ni effets (glissés, bends).
 - Pas de contenu Spotify : son flux audio est protégé et ses conditions interdisent l'analyse. Sources possibles : micro, fichiers de l'utilisateur, fichiers MIDI.
 
 ## Pistes
 
 1. Séparer les instruments (Demucs) avant la transcription des morceaux avec voix et batterie.
-2. Mode apprentissage qui attend la bonne note, avec score.
+2. Mode « L'app m'écoute » à la guitare.

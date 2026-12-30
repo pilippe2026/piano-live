@@ -70,9 +70,11 @@ function tone(k, width, tones) {
   return tones[i].map((v, j) => Math.round(v + (tones[i + 1][j] - v) * f)).join();
 }
 
-// world : univers choisi (worlds.js). safeBottom : hauteur occupée par la barre d'accueil de l'iPhone, sous les repères.
+const GOOD = '46,196,110';         // bonne note entendue (mode « L'app m'écoute »)
+
+// world : univers choisi (worlds.js). good : touches de active déjà bien jouées, en vert. safeBottom : hauteur occupée par la barre d'accueil de l'iPhone, sous les repères.
 // Une touche jouée s'enfonce : sa face avant disparaît presque, et ses voisines lui font de l'ombre.
-function paintKeyboard(ctx, world, top, width, height, active, view, safeBottom) {
+function paintKeyboard(ctx, world, top, width, height, active, view, safeBottom, good) {
   const { keys: look, tones } = world;
   const keys = visibleKeys(view, width);
   const unit = width / (view.x1 - view.x0);                 // largeur d'une touche blanche
@@ -92,7 +94,7 @@ function paintKeyboard(ctx, world, top, width, height, active, view, safeBottom)
   const side = Math.max(1, unit * 0.09);
   for (const k of keys) {
     if (k.black) continue;
-    const on = active.has(k.midi), x = k.x + gap, w = k.w - 2 * gap, c = on && tone(k, width, tones);
+    const on = active.has(k.midi), x = k.x + gap, w = k.w - 2 * gap, c = on && (good?.has(k.midi) ? GOOD : tone(k, width, tones));
     const end = bottom - (on ? lip * 0.3 : lip);            // bord du dessus de la touche
     ctx.fillStyle = on ? `rgb(${c})` : look.lip;            // face avant
     roundRect(ctx, x, top, w, long, [0, 0, radius, radius]);
@@ -132,7 +134,7 @@ function paintKeyboard(ctx, world, top, width, height, active, view, safeBottom)
       ctx.fillStyle = `rgba(0,0,0,${alpha})`;
       roundRect(ctx, x + w * 0.05, top, w * (0.95 + d), h + w * d * 0.8, [0, 0, r * 1.5, r * 1.5]);
     }
-    const c = on && tone(k, width, tones);
+    const c = on && (good?.has(k.midi) ? GOOD : tone(k, width, tones));
     ctx.fillStyle = on ? `rgb(${c})` : look.black[2];
     ctx.shadowColor = ctx.fillStyle;
     ctx.shadowBlur = on ? look.glow * 0.6 : 0;
@@ -154,24 +156,25 @@ function paintKeyboard(ctx, world, top, width, height, active, view, safeBottom)
 
 // Le clavier n'est repeint que si une touche, la vue ou l'univers change ; sinon la dernière image est recopiée.
 let painted = null, paintedKey = '';
-export function drawKeyboard(ctx, world, top, width, height, active, view, safeBottom = 0) {
+export function drawKeyboard(ctx, world, top, width, height, active, view, safeBottom = 0, good = null) {
   const scale = ctx.getTransform().a;
-  const key = [world.id, width, height, safeBottom, scale, view.x0, view.x1, ...active].join();
+  const key = [world.id, width, height, safeBottom, scale, view.x0, view.x1, ...active, '/', ...(good || [])].join();
   if (key !== paintedKey) {
     paintedKey = key;
     painted ??= document.createElement('canvas');
     painted.width = Math.round(width * scale); painted.height = Math.round(height * scale);
     const c = painted.getContext('2d');
     c.setTransform(scale, 0, 0, scale, 0, 0);
-    paintKeyboard(c, world, 0, width, height, active, view, safeBottom);
+    paintKeyboard(c, world, 0, width, height, active, view, safeBottom, good);
   }
   ctx.drawImage(painted, 0, top, width, height);
 }
 
 // Dessine les notes entre ceiling (bas du bandeau) et le clavier.
 // Les notes à venir descendent vers le clavier. calm : sans particules.
+// faded(note) : vrai pour les notes à estomper, celles que l'élève n'a pas à jouer.
 // Renvoie les notes jouées depuis moins de 2 s, pour les effets dessinés par-dessus le clavier.
-export function drawNotes(ctx, world, notes, now, ceiling, top, width, pxPerSec, view, calm) {
+export function drawNotes(ctx, world, notes, now, ceiling, top, width, pxPerSec, view, calm, faded = () => false) {
   const keys = new Map(visibleKeys(view, width).map((k) => [k.midi, k]));
   const played = [];
   ctx.save();
@@ -185,16 +188,19 @@ export function drawNotes(ctx, world, notes, now, ceiling, top, width, pxPerSec,
     const k = keys.get(n.midi);
     if (!k) continue;
     const c = tone(k, width, world.tones), cx = k.x + k.w / 2;
-    if (n.start <= now) played.push({ cx, w: k.w, c, n });
+    const pale = faded(n);
+    if (n.start <= now && !pale) played.push({ cx, w: k.w, c, n });
     if (yTop > top) continue;
     const gap = Math.min(4, k.w * 0.12);
+    ctx.globalAlpha = pale ? 0.22 : 1;
     world.note(ctx, {
       x: k.x + gap, w: k.w - 2 * gap, cx, yTop, start, c,
       h: Math.max(6, start - yTop - 3), // 3 px de jour entre deux notes répétées
-      on: n.start <= now && now < n.end,
+      on: n.start <= now && now < n.end && !pale,
       label: midiToName(n.midi).replace(/-?\d+$/, ''),
     }, top);
   }
+  ctx.globalAlpha = 1;
   if (!calm) world.air?.(ctx, played, now, top);
   ctx.restore();
   return played;

@@ -39,7 +39,7 @@
   #stage { position: fixed; top: 0; bottom: 0; left: var(--left); right: var(--right); }
   canvas { display: block; width: 100%; height: 100%; }
 
-  #top { position: fixed; top: 0; left: 0; right: 0;
+  #top { flex-wrap: wrap; position: fixed; top: 0; left: 0; right: 0;
          padding: calc(8px + env(safe-area-inset-top, 0px)) calc(12px + var(--right)) 8px calc(12px + var(--left));
          display: flex; align-items: center; gap: 12px; }
   #top button { flex: none; height: 44px; min-width: 44px; border-radius: 22px; background: var(--soft);
@@ -59,6 +59,25 @@
           white-space: nowrap; overflow: hidden; }
   #mid { flex: 1 1 0; min-width: 0; font-size: 14px;
          display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+  #learn { flex: none; padding: 0 14px; font-size: 14px; }
+  #learn[aria-pressed="true"] { background: var(--grad); color: var(--ongrad); font-weight: 600; }
+  #skip { padding: 0 16px; font-size: 14px; }
+  #drill { flex: 1 1 100%; display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 14px; min-height: 44px; }
+  #drill button { font-size: 24px; line-height: 1; }
+  #passage { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+  #passname { min-width: 104px; text-align: center; }
+  #drillinfo { min-width: 0; line-height: 1.3; } #drillinfo:empty { display: none; }
+  #learnbox { max-height: calc(100dvh - 32px); }
+  #learnbox fieldset { margin: 0 0 14px; padding: 0; border: 0; min-width: 0; }
+  #learnbox legend { padding: 0; margin-bottom: 6px; font-size: 13px; color: var(--muted); }
+  .seg { display: flex; gap: 6px; }
+  .seg button { flex: 1 1 0; min-width: 0; padding: 6px 8px; line-height: 1.2; }
+  .seg [aria-pressed="true"] { background: var(--grad); color: var(--ongrad); font-weight: 600; }
+  .seg small { display: block; font-size: 12px; font-weight: 400; }
+  #marks { margin-top: 6px; }
+  #ramprow { display: flex; align-items: center; gap: 12px; min-height: 44px; margin-bottom: 14px; font-size: 15px; cursor: pointer; }
+  #ramp { flex: none; width: 22px; height: 22px; accent-color: var(--accent); }
+  #learnbox .row { position: sticky; bottom: -20px; margin: 0 -20px -20px; padding: 12px 20px 20px; background: var(--panel); }
   #info { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #time { white-space: nowrap; padding-left: 10px; font-size: 13px; color: var(--text); font-variant-numeric: tabular-nums; }
   #seek { grid-column: 1 / -1; -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 26px; margin: 0;
@@ -192,8 +211,15 @@
   @media (orientation: landscape) {
     #save span { display: none; }
     #next { display: none; }
-    #save, #export { order: 9; }
+    #save, #export { order: 5; }
+    #learn { order: 4; }
+    #drill { order: 6; }
     #brand { flex-direction: row; gap: 4px; }
+  }
+  @media (orientation: landscape) and (max-width: 740px) {
+    #top { gap: 8px; } #top #tools { gap: 5px; }
+    #top #zoom { display: none; } #mid { min-width: 112px; }
+    #learn, #export { padding: 0 11px; font-size: 13px; }
   }
   @media (orientation: landscape) and (max-height: 600px) {
     #recent { display: none; }
@@ -210,8 +236,9 @@
     #tools { gap: 6px; }
     #tools .set { padding: 0 8px; }
     #nameform .main { flex: 1 1 100%; order: -1; }
-    #top { flex-wrap: wrap; }
-    #mid { order: 5; flex-basis: 100%; }
+    #mid { order: 5; flex-basis: 50%; }
+    #learn { order: 5; }
+    #drill { order: 7; }
     #tools { order: 6; flex-basis: 100%; justify-content: center; }
     #home { bottom: 22%; }
     #home { gap: 24px; }
@@ -275,6 +302,12 @@
     <button id="rate" class="set"></button>
     <button id="sound" class="set"></button>
     <button id="zoom" class="set"></button>
+    <button id="skip" hidden>Passer cette note</button>
+  </div>
+  <button id="learn">Apprendre</button>
+  <div id="drill" hidden>
+    <div id="passage"><button id="prevpass" aria-label="Passage précédent">‹</button><span id="passname"></span><button id="nextpass" aria-label="Passage suivant">›</button></div>
+    <span id="drillinfo" role="status"></span>
   </div>
     <button id="save" aria-label="Enregistrer le morceau"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M9 2h2v7.2l2.6-2.6L15 8l-5 5-5-5 1.4-1.4L9 9.2zM3 14h2v2h10v-2h2v4H3z"/></svg><span>Enregistrer</span></button>
     <button id="export">Exporter</button>
@@ -314,6 +347,21 @@
   <h2 id="soundtitle">Choisir le son</h2>
   <div id="soundlist" class="stack"></div>
   <div class="row"><button id="soundclose">Fermer</button></div>
+</dialog>
+
+<dialog id="learnbox" aria-labelledby="learntitle">
+  <h2 id="learntitle">Apprendre ce morceau</h2>
+  <fieldset id="how"><legend>Façon de jouer</legend>
+    <div class="seg" data-set="ear"><button data-v="">Avec l’app<small>Je suis la musique</small></button><button data-v="1">L’app m’écoute<small>Elle attend la bonne note</small></button></div></fieldset>
+  <fieldset id="handset"><legend>Main à travailler</legend>
+    <div class="seg" data-set="hand"><button data-v="left">Gauche</button><button data-v="both">Les deux</button><button data-v="right">Droite</button></div></fieldset>
+  <fieldset id="hearset"><legend>L’app joue</legend>
+    <div class="seg" data-set="hear"><button data-v="all">Les deux mains</button><button data-v="mine">Ma main</button><button data-v="other">L’autre main</button></div></fieldset>
+  <fieldset><legend>Passage à répéter en boucle</legend>
+    <div class="seg" data-set="size"><button data-v="">Aucun</button><button data-v="short">Court</button><button data-v="medium">Moyen</button><button data-v="long">Long</button></div>
+    <div id="marks" class="seg"><button id="markfrom"></button><button id="markto"></button></div></fieldset>
+  <label id="ramprow"><input type="checkbox" id="ramp">Accélérer peu à peu, de 50 à 100 %</label>
+  <div class="row"><button id="learnstop">Quitter le mode</button><button id="learnclose">Annuler</button><button id="learngo" class="main">Commencer</button></div>
 </dialog>
 
 <dialog id="exportbox" aria-labelledby="exporttitle">
