@@ -11,6 +11,9 @@ import { VERSION, followUpdates } from './version.js';
 import { drawKeyboard, drawNotes, viewFor, FULL_VIEW, FIRST, LAST } from './piano.js';
 import { WORLDS } from './worlds.js';
 import { arrange } from './tab.js';
+import { SIZES, RAMP, faster, handsOf, passagesOf } from './practice.js';
+import { toSteps, createFollower } from './follow.js';
+import { startLive } from './live.js';
 import { drawTab, drawNeck, fretsFor } from './guitar.js';
 
 const canvas = document.getElementById('c');
@@ -173,6 +176,7 @@ function showWork(p) {
 
 // sound : son d'origine à réécouter (Blob), ou null pour un fichier MIDI
 function openSong(opened) {
+  learn = null;
   song = opened;
   const { sound } = song;
   const notes = songNotes = onGuitar() ? strum(arrange(song.notes)) : song.notes;
@@ -197,6 +201,7 @@ function openSong(opened) {
   setSoundLabel();
   setZoom(true);
   setRate(1);
+  showDrill();
   pausedAt = LEAD_IN;
   seek.max = duration;
   showPlayer();
@@ -227,7 +232,7 @@ function scheduleSound(t) {
   const until = t + LOOKAHEAD * rate;
   for (; nextNote < songNotes.length && songNotes[nextNote].start < until; nextNote++) {
     const n = songNotes[nextNote];
-    if (n.end <= t) continue;
+    if (n.end <= t || silent(n)) continue;
     const a = audioCtx.currentTime + Math.max(0, n.start - t) / rate + (n.delay || 0);
     const b = Math.max(a + 0.05, audioCtx.currentTime + (n.end - t) / rate);
     const voice = playNote(audioCtx, output, n, a, b, () => scheduled.delete(voice), chosenSound());
@@ -308,10 +313,13 @@ function change(apply) {
 }
 
 function toggle() {
-  if (mode !== 'play') return;
+  if (mode !== 'play' || learn?.ear) return;
   if (playing || waiting) pause(); else play();
 }
-const rewind = () => change(() => { pausedAt = Math.max(LEAD_IN, pausedAt - 5); });
+const rewind = () => {
+  if (learn?.ear) { if (ear) follow(ear.pos - 5); return; }
+  change(() => { pausedAt = Math.max(learn?.loop ? startOf(learn.loop) : LEAD_IN, pausedAt - 5); });
+};
 playBtn.addEventListener('click', toggle);
 canvas.addEventListener('click', toggle); // toucher les notes : lecture ou pause
 $('rewind').addEventListener('click', rewind);
@@ -327,7 +335,7 @@ const setLabel = (button, what, value) => button.replaceChildren(el('small', { t
 
 function setRate(r) {
   rate = r;
-  setLabel(rateBtn, 'Vitesse', `${r * 100} %`);
+  setLabel(rateBtn, 'Vitesse', `${Math.round(r * 100)} %`);
 }
 rateBtn.addEventListener('click', () => change(() => setRate(RATES[(RATES.indexOf(rate) + 1) % RATES.length])));
 
@@ -351,7 +359,7 @@ soundBtn.addEventListener('click', () => {
     return b;
   };
   $('soundlist').replaceChildren(
-    ...(original ? [choice('Original', song.mic ? 'L’enregistrement du micro' : 'Le son du fichier', useOriginal, () => { useOriginal = true; })] : []),
+    ...(original && !alone() ? [choice('Original', song.mic ? 'L’enregistrement du micro' : 'Le son du fichier', useOriginal, () => { useOriginal = true; })] : []),
     ...SOUNDS[instrument].map((s) => choice(s.name, s.about, !useOriginal && s === chosenSound(), () => {
       useOriginal = false;
       if (s === chosenSound()) return;
@@ -368,12 +376,222 @@ let resumeAfterSeek = false;
 seek.addEventListener('input', () => {
   if (playing) { pause(); resumeAfterSeek = true; }
   pausedAt = Number(seek.value);
+  if (ear) { clearTimeout(ear.timer); ear.follower = null; ear.pos = pausedAt; } // reprend au relâchement
   dirty = true;
 });
 seek.addEventListener('change', () => {
+  if (learn) seekLearn();
   if (resumeAfterSeek && mode === 'play') play();
   resumeAfterSeek = false;
 });
+
+// ---------- Apprentissage ----------
+// learn : réglages en cours, ou null. { ear, hand, hear, size, ramp, hands, passages, index, loop, turns }
+//   ear   true : l'app écoute et attend la bonne note ; false : on joue avec elle
+//   loop  passage répété { from, to }, ou null pour tout le morceau
+let learn = null, draft = null;
+let ear = null;              // écoute en cours : { pos, steps, first, follower, stream, stop }
+const learnBox = $('learnbox'), drillInfo = $('drillinfo');
+const COUNT_IN = 1.5;        // élan avant chaque tour (s)
+const alone = () => !!learn && learn.hand !== 'both';
+const mine = (n) => !alone() || learn.hands[learn.hand].has(n);
+const inLoop = (n) => !learn?.loop || (n.start >= learn.loop.from - 0.001 && n.start < learn.loop.to - 0.001);
+const silent = (n) => !!learn && (!inLoop(n) || (alone() && learn.hear !== 'all' && mine(n) !== (learn.hear === 'mine')));
+const startOf = (loop) => loop.from - (useOriginal ? 0 : COUNT_IN * rate);
+
+function drawChoices() {
+  for (const seg of learnBox.querySelectorAll('[data-set]')) for (const b of seg.children) {
+    b.setAttribute('aria-pressed', String(draft[seg.dataset.set] || '') === b.dataset.v);
+  }
+  $('how').hidden = $('handset').hidden = onGuitar();
+  $('hearset').hidden = draft.ear || draft.hand === 'both';
+  $('ramprow').hidden = draft.ear || !(draft.size || draft.mark);
+  $('ramp').checked = draft.ramp;
+  const { mark } = draft, at = clock(Math.max(0, pausedAt));
+  $('markfrom').textContent = mark ? `Début ${clock(mark.from)}` : `Début ici (${at})`;
+  $('markto').textContent = mark && mark.to < duration ? `Fin ${clock(mark.to)}` : `Fin ici (${at})`;
+  $('markfrom').setAttribute('aria-pressed', !!mark && mark.from > 0);
+  $('markto').setAttribute('aria-pressed', !!mark && mark.to < duration);
+  $('learnstop').hidden = !learn;
+  $('learngo').textContent = learn ? 'Reprendre' : 'Commencer';
+}
+$('learn').addEventListener('click', () => {
+  if (playing || waiting) pause();
+  if (ear) pausedAt = ear.pos;
+  stopEar();
+  draft = learn ? { ...learn } : { ear: false, hand: 'both', hear: 'all', size: 'medium', mark: null, ramp: true };
+  if (onGuitar()) Object.assign(draft, { ear: false, hand: 'both' });
+  drawChoices();
+  learnBox.returnValue = '';
+  learnBox.showModal();
+});
+for (const seg of learnBox.querySelectorAll('[data-set]')) seg.addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  draft[seg.dataset.set] = seg.dataset.set === 'ear' ? !!b.dataset.v : b.dataset.v;
+  if (seg.dataset.set === 'size') draft.mark = null;
+  drawChoices();
+});
+// Passage choisi à la main : la position actuelle devient son début ou sa fin
+function setMark(side) {
+  const at = Math.max(0, Math.min(duration, pausedAt)), m = { from: 0, to: duration, ...draft.mark, [side]: at };
+  if (m.to - m.from < 0.5) { if (side === 'from') m.to = duration; else m.from = 0; }
+  if (m.to - m.from < 0.5) return; // tout début ou toute fin du morceau : rien à répéter
+  draft.mark = m; draft.size = '';
+  drawChoices();
+}
+$('markfrom').addEventListener('click', () => setMark('from'));
+$('markto').addEventListener('click', () => setMark('to'));
+$('ramp').addEventListener('change', () => { draft.ramp = $('ramp').checked; });
+$('learnclose').addEventListener('click', () => learnBox.close());
+$('learnstop').addEventListener('click', () => learnBox.close('stop'));
+$('learngo').addEventListener('click', () => {
+  learnBox.close('go');
+  startLearning();             // pendant l'appui : Safari l'exige pour le son et le micro
+});
+learnBox.addEventListener('close', () => {
+  if (learnBox.returnValue === 'stop') { learn = null; setRate(1); showDrill(); }
+  else if (!learnBox.returnValue && learn?.ear) startEar(); // annulé : l'écoute reprend
+});
+
+function startLearning() {
+  const before = learn;
+  learn = { ...draft, turns: 0, hands: before?.hands || (onGuitar() ? null : handsOf(songNotes)) };
+  learn.passages = learn.size ? passagesOf(songNotes, duration, SIZES[learn.size]) : learn.mark ? [learn.mark] : [];
+  if (alone() && useOriginal) { useOriginal = false; setSoundLabel(); } // un enregistrement ne se sépare pas
+  const same = before?.loop && before.size === learn.size && before.mark === learn.mark; // même passage qu'avant
+  if (!learn.ear && learn.ramp && learn.passages.length && !(same && before.ramp && !before.ear)) setRate(RAMP.from);
+  setPassage(same ? before.index : passageAt(pausedAt), !learn.passages.length && pausedAt > 0 && pausedAt < duration);
+  if (learn.ear) startEar(); else play();
+}
+
+function passageAt(t) {
+  const i = learn.passages.findIndex((p) => t < p.to - 0.05);
+  return i < 0 ? learn.passages.length - 1 : i;
+}
+
+// Se place au début du passage i. stay : garder la position actuelle.
+function setPassage(i, stay = false) {
+  learn.index = i;
+  learn.loop = learn.passages[i] || null;
+  learn.turns = 0;
+  if (!stay) pausedAt = learn.loop ? startOf(learn.loop) : LEAD_IN;
+  showDrill();
+}
+function movePassage(by) {
+  const i = learn.index + by;
+  if (!learn.passages[i]) return;
+  if (learn.ear) { setPassage(i); follow(learn.loop.from); return; }
+  change(() => { if (learn.ramp) setRate(RAMP.from); setPassage(i); });
+}
+$('prevpass').addEventListener('click', () => movePassage(-1));
+$('nextpass').addEventListener('click', () => movePassage(1));
+
+function showDrill() {
+  const listens = !!learn?.ear;
+  $('drill').hidden = !learn;
+  $('learn').setAttribute('aria-pressed', !!learn);
+  playBtn.hidden = rateBtn.hidden = soundBtn.hidden = listens;
+  $('skip').hidden = !listens;
+  // Le clavier se rapproche des notes à jouer
+  const shown = songNotes.filter((n) => mine(n) && inLoop(n));
+  if (shown.length) range = { min: Math.min(...shown.map((n) => n.midi)), max: Math.max(...shown.map((n) => n.midi)) };
+  dirty = true;
+  if (!learn) return;
+  const many = learn.passages.length > 1;
+  $('passage').hidden = !learn.loop;
+  $('prevpass').hidden = $('nextpass').hidden = !many;
+  $('prevpass').disabled = !learn.index;
+  $('nextpass').disabled = learn.index >= learn.passages.length - 1;
+  setText($('passname'), many ? `Passage ${learn.index + 1} sur ${learn.passages.length}` : 'Mon passage');
+  if (!listens) showTurn();
+}
+function showTurn() {
+  const hand = { left: 'Main gauche', right: 'Main droite', both: '' }[learn.hand];
+  setText(drillInfo, [hand, learn.loop && `tour ${learn.turns + 1}`].filter(Boolean).join(' · '));
+}
+
+// Fin d'un tour : le passage recommence, un peu plus vite si on l'a demandé
+function nextTurn() {
+  change(() => {
+    learn.turns++;
+    if (learn.ramp && rate < RAMP.to) setRate(faster(rate));
+    pausedAt = startOf(learn.loop);
+    showTurn();
+  });
+}
+
+function seekLearn() {
+  if (learn.passages.length && !(learn.loop && pausedAt >= learn.loop.from && pausedAt < learn.loop.to)) setPassage(passageAt(pausedAt), learn.passages.length > 1);
+  if (ear) follow(pausedAt);
+}
+
+// L'app écoute et attend la bonne note
+let earId = 0;
+async function startEar() {
+  stopEar();
+  const id = earId, gone = () => id !== earId;
+  let stream = null;
+  setText(drillInfo, 'Préparation de l’écoute…');
+  try {
+    if (navigator.audioSession) navigator.audioSession.type = 'auto';
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+    if (gone()) { stream.getTracks().forEach((t) => t.stop()); return; }
+    const stop = await startLive(stream, hear, (e) => { if (!gone()) earFailed(e); });
+    if (gone()) { stop(); stream.getTracks().forEach((t) => t.stop()); return; }
+    ear = { pos: pausedAt, stream, stop };
+    stream.getAudioTracks()[0].addEventListener('ended', () => { if (!gone()) earFailed(new Error('micro coupé')); });
+    follow(Math.max(pausedAt, learn.loop?.from ?? 0));
+  } catch (e) {
+    stream?.getTracks().forEach((t) => t.stop());
+    if (!gone()) earFailed(e);
+  }
+}
+function earFailed(e) {
+  console.error(e);
+  stopEar();
+  setText(drillInfo, e.name === 'NotAllowedError' ? 'Le micro est bloqué. Autorisez-le pour ce site dans les réglages, puis touchez « Apprendre ».'
+    : 'L’écoute s’est arrêtée. Touchez « Apprendre » pour la relancer ; la première fois, une connexion est nécessaire.');
+}
+function stopEar() {
+  earId++;
+  if (!ear) return;
+  clearTimeout(ear.timer);
+  ear.stop();
+  ear.stream.getTracks().forEach((t) => t.stop());
+  ear = null;
+}
+
+// Attend les notes à partir de l'instant t du morceau
+function follow(t) {
+  clearTimeout(ear.timer);
+  ear.steps = toSteps(songNotes.filter((n) => mine(n) && inLoop(n)));
+  const i = ear.steps.findIndex((s) => s.start >= t - 0.05);
+  ear.first = i < 0 ? Math.max(0, ear.steps.length - 1) : i;
+  ear.follower = createFollower(ear.steps, ear.first);
+  if (!ear.steps.length) { setText(drillInfo, 'Cette main ne joue pas ici.'); return; }
+  showWanted();
+}
+function hear(onsets, t) {
+  if (ear?.follower && !ear.follower.done) { ear.heardAt = t; if (ear.follower.hear(onsets, t)) stepped(); }
+}
+$('skip').addEventListener('click', () => {
+  if (!ear?.follower || ear.follower.done) return;
+  ear.follower.skip(ear.heardAt);
+  stepped();
+});
+function stepped() {
+  if (!ear.follower.done) { showWanted(); return; }
+  const { missed } = ear.follower;
+  setText(drillInfo, `${missed ? `Terminé, ${missed} note${missed > 1 ? 's' : ''} passée${missed > 1 ? 's' : ''}.` : 'Bravo, tout y est !'} On recommence…`);
+  dirty = true;
+  ear.timer = setTimeout(() => follow(learn.loop?.from ?? 0), 2500);
+}
+function showWanted() {
+  const s = ear.steps[ear.follower.index];
+  setText(drillInfo, `À vous : ${[...s.keys].sort((x, y) => x - y).map((m) => (ear.follower.found.has(m) ? `✓ ${midiToName(m)}` : midiToName(m))).join('  ')}`);
+  dirty = true;
+}
 
 // ---------- Écrans ----------
 function setText(el, text) { if (el.textContent !== text) el.textContent = text; }
@@ -405,6 +623,7 @@ document.addEventListener('visibilitychange', keepAwake);
 
 function stopAll() {
   session++;
+  learn = null; stopEar();
   if (micStream) micStream.getTracks().forEach((t) => t.stop());
   if (audioCtx) { audioCtx.close(); audioCtx = null; }
   if (original) { original.pause(); URL.revokeObjectURL(original.src); original = null; }
@@ -1048,18 +1267,32 @@ function frame() {
   const active = new Set();
   let played = [], now = 0;
   const guitar = onGuitar();
+  let good = null;
   let fingers = [], coming = [];
   if (mode === 'play') {
+    if (ear?.follower) { // la musique glisse jusqu'à la note attendue
+      const s = ear.steps[Math.min(ear.follower.index, ear.steps.length - 1)];
+      if (s) {
+        const gap = s.start + 0.001 - ear.pos;
+        ear.pos = still.matches || Math.abs(gap) < 0.003 ? s.start + 0.001 : ear.pos + gap * 0.2;
+        if (ear.pos !== s.start + 0.001) dirty = true;
+        pausedAt = ear.pos;
+      }
+    }
+    if (playing && learn?.loop && songTime() >= learn.loop.to + (learn.loop.to >= duration ? 0.5 : 0)) nextTurn();
     let t = songTime();
     if (playing && t > duration + 2) { pause(); t = pausedAt = LEAD_IN; } // fin : retour au début
     if (playing && !useOriginal) scheduleSound(t);
-    for (const n of songNotes) if (n.start <= t && t < n.end) active.add(n.midi);
+    if (ear?.follower && !ear.follower.done) {
+      good = ear.follower.found;
+      for (const m of ear.steps[ear.follower.index]?.keys || []) active.add(m);
+    } else for (const n of songNotes) if (n.start <= t && t < n.end && (!learn || (mine(n) && inLoop(n)))) active.add(n.midi);
     if (guitar) {
       fingers = songNotes.filter((n) => n.start <= t && t < n.end);
       const next = songNotes.find((n) => n.start > t);
       if (next && next.start - t < 1.5) coming = songNotes.filter((n) => n.start > t && n.start < next.start + 0.05);
       drawTab(ctx, world, songNotes, chords, t, ceiling, top, W, PX_PER_SEC, still.matches);
-    } else played = drawNotes(ctx, world, songNotes, t, ceiling, top, W, PX_PER_SEC, view, still.matches);
+    } else played = drawNotes(ctx, world, songNotes, t, ceiling, top, W, PX_PER_SEC, view, still.matches, learn ? (n) => !mine(n) || !inLoop(n) : undefined);
     now = t;
     // Les notes se fondent dans le décor sous les commandes
     const dpr = canvas.width / W;
@@ -1078,7 +1311,7 @@ function frame() {
     drawNeck(ctx, world, top, W, kbH, fingers, coming, mode !== 'play' ? 12 : zoomed ? frets : Math.max(19, frets), safeBottom);
     return;
   }
-  drawKeyboard(ctx, world, top, W, kbH, active, view, safeBottom);
+  drawKeyboard(ctx, world, top, W, kbH, active, view, safeBottom, good);
   if (!still.matches) world.over?.(ctx, played, now, top);
 }
 

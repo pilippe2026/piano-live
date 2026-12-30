@@ -267,3 +267,43 @@ console.log('Tous les tests passent.');
   buildScore(any, { guitar: true });
   console.log('Guitare : doigtés, son et tablature OK');
 }
+
+// Apprentissage : mains, passages, et écoute qui attend la bonne note
+{
+  const { handsOf, passagesOf, faster } = await import('../src/practice.js');
+  const { toSteps, createFollower } = await import('../src/follow.js');
+  const song = [];
+  for (let i = 0; i < 80; i++) {
+    song.push({ midi: 72 + (i % 5), start: i * 0.5, end: i * 0.5 + 0.4 });
+    if (i % 2 === 0) song.push({ midi: 43 + (i % 3), start: i * 0.5 + 0.01, end: i * 0.5 + 0.9 });
+  }
+  const { right, left } = handsOf(song);
+  assert.ok(song.every((n) => (n.midi > 60 ? right : left).has(n)) && right.size === 80 && left.size === 40);
+  for (const size of [5, 10, 20]) {
+    const p = passagesOf(song, 40, size);
+    assert.ok(p[0].from === 0 && p[p.length - 1].to === 40 && p.every((x, i) => x.to - x.from <= size * 1.5 && (!i || p[i - 1].to === x.from)));
+  }
+  assert.equal(passagesOf([{ midi: 60, start: 0, end: 1 }, { midi: 60, start: 90, end: 91 }], 91, 5).length, 2); // long silence
+  assert.deepEqual(passagesOf([], 0, 5), []);
+  assert.deepEqual([faster(0.5), faster(0.95), faster(1)], [0.6, 1, 1]);
+
+  const steps = toSteps([[60, 0], [64, 0.01], [67, 0.02], [72, 1], [72, 2], [74, 3], [76, 4]].map(([midi, start]) => ({ midi, start })));
+  assert.deepEqual(steps.map((s) => s.keys), [[60, 64, 67], [72], [72], [74], [76]]);
+  let t = 0;
+  const quiet = (f, n = 5) => { for (let i = 0; i < n; i++) f.hear(new Float32Array(88), t += 0.032); };
+  const play = (f, ...keys) => { const p = new Float32Array(88); for (const k of keys) p[k - 21] = 0.8; f.hear(p, t += 0.032); quiet(f); };
+  const f = createFollower(steps);
+  play(f, 61, 65); assert.equal(f.index, 0);             // fausses notes
+  play(f, 60); assert.deepEqual([...f.found], [60]);     // accord joué note par note
+  play(f, 64); play(f, 67); assert.equal(f.index, 1);
+  play(f, 72); quiet(f, 40); assert.equal(f.index, 2);   // une note répétée doit être rejouée
+  play(f, 72); assert.equal(f.index, 3);
+  play(f, 76); assert.equal(f.index, 3);                 // note sautée : l'app attend
+  play(f, 74); play(f, 76); assert.ok(f.done && f.missed === 0);
+  const g = createFollower(steps, 1);                    // note jouée mais pas entendue : rattrapée par les deux suivantes
+  play(g, 74); assert.equal(g.index, 1);
+  const h = createFollower([{ start: 0, keys: [60] }, { start: 1, keys: [62] }, { start: 2, keys: [64] }, { start: 3, keys: [65] }]);
+  play(h, 62); play(h, 64); assert.ok(h.index === 3 && h.missed === 1);
+  h.skip(t); assert.ok(h.done && h.missed === 2);
+  console.log('Apprentissage : mains, passages et écoute OK');
+}
