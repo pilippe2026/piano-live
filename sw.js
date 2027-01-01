@@ -2,15 +2,16 @@
    Le code est mis en cache à l'installation de chaque version (nom de cache = version) puis servi tout de suite
    depuis l'appareil : l'application s'ouvre vite et marche hors ligne (le micro et les fichiers MIDI n'ont pas
    besoin du réseau). Une nouvelle version = un nouveau nom de cache : penser à changer CACHE à chaque version. */
-const CACHE = 'piano-live-v0.25';
+const CACHE = 'piano-live-v0.26';
 // Moteur de reconnaissance (environ 35 Mo en tout), écoute en direct (20 Mo) et gravure des partitions (8 Mo) : gardé d'une version à l'autre, chargé à la première
 // analyse. Changer ce nom seulement si un fichier de vendor/ort, vendor/transkun, vendor/onsets-frames ou vendor/verovio change.
 const ENGINE = 'piano-live-moteur-1';
-// Sons par défaut du piano (3,6 Mo) et de la guitare (1,1 Mo) : téléchargés à l'installation, gardés d'une version à l'autre.
+// Sons par défaut du piano (10,8 Mo) et de la guitare (2 Mo) : téléchargés à l'installation, gardés d'une version à l'autre.
 // Les autres sons le sont quand on les choisit.
 const SOUND = 'piano-live-son-1';
-const SAMPLES = ['p', 'f'].flatMap((l) => Array.from({ length: 30 }, (_, i) => `./vendor/piano/${l}${21 + i * 3}.mp3`))
-  .concat(['p', 'f'].flatMap((l) => Array.from({ length: 17 }, (_, i) => `./vendor/sounds/folk/${l}${40 + i * 3}.mp3`)));
+const SAMPLES = ['p', 'f', 'm', 'pp', 'ff'].flatMap((l) => Array.from({ length: 30 }, (_, i) => `./vendor/piano/${l}${21 + i * 3}.mp3`))
+  .concat(Array.from({ length: 23 }, (_, i) => `./vendor/piano/r${21 + i * 3}.mp3`))
+  .concat(Array.from({ length: 49 }, (_, i) => `./vendor/sounds/acier/f${40 + i}.mp3`));
 const CODE = [
   './', './index.html', './manifest.webmanifest',
   './src/app.js', './src/names.js', './src/version.js', './src/midi.js', './src/piano.js', './src/worlds.js', './src/sound.js', './src/tab.js', './src/guitar.js', './src/store.js', './src/family.js', './src/folders.js', './src/pdf.js', './src/rhythm.js', './src/score.js', './src/score-worker.js', './src/transcribe.js',
@@ -30,8 +31,8 @@ self.addEventListener('install', (e) => {
 
 self.addEventListener('activate', (e) => {
   e.waitUntil(
-    caches.open(SOUND) // guitare des versions 0.21 et 0.22, remplacée
-      .then(async (c) => Promise.all((await c.keys()).filter((r) => r.url.includes('/vendor/guitar/')).map((r) => c.delete(r))))
+    caches.open(SOUND) // guitares des versions 0.21 à 0.25, remplacées
+      .then(async (c) => Promise.all((await c.keys()).filter((r) => /\/vendor\/(guitar|sounds\/folk|sounds\/classique)\//.test(r.url)).map((r) => c.delete(r))))
       .then(() => caches.keys())
       .then((keys) => Promise.all(keys.filter((k) => ![CACHE, ENGINE, SOUND].includes(k)).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())

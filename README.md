@@ -69,7 +69,7 @@ Piano de concert, le son par défaut : Salamander Grand Piano V3, d'Alexander Ho
 L'auteur doit rester cité dans l'application (bas de « Mes morceaux »).
 
 Le bouton « Son » du lecteur propose quatre sons par instrument, listés dans `src/sound.js` ; le choix est gardé sur l'appareil.
-Les autres pianos et toutes les guitares viennent de MuseScore General (licence MIT, détails dans `vendor/sounds/LICENSE`), à citer aussi. Ils pèsent de 0,6 à 3,3 Mo et sont téléchargés quand on les choisit, sauf la guitare acoustique, gardée d'office.
+La guitare acoustique vient de FreePats (licence GPL 3, à garder avec les fichiers de `vendor/sounds/acier`) et la classique de l'université de l'Iowa (sans restriction). Les autres sons viennent de MuseScore General (licence MIT). Détails dans `vendor/sounds/LICENSE`, tous à citer. Ils pèsent de 0,6 à 5,6 Mo et sont téléchargés quand on les choisit, sauf la guitare acoustique, gardée d'office.
 
 ## Partition
 

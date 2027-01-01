@@ -2,7 +2,7 @@ import { midiToName } from './names.js';
 import { parseMidi, writeMidi } from './midi.js';
 import { decodeAudio, transcribe, listen, cancelJob, trimTake, findChords, MAX_MIN } from './transcribe.js';
 import { SR } from './engine.js';
-import { SOUNDS, strum, loadSound, createOutput, playNote } from './sound.js';
+import { SOUNDS, strum, enliven, letRing, loadSound, createOutput, playNote } from './sound.js';
 import { saveSong, listSongs, getSound, updateSong, markOpened, moveSongs, deleteSong } from './store.js';
 import { familyCode, showCode, readCode, serverState, createFamily, joinFamily, leaveFamily, sync } from './family.js';
 import { foldersOf, matches, sameName } from './folders.js';
@@ -179,7 +179,7 @@ function openSong(opened) {
   learn = null;
   song = opened;
   const { sound } = song;
-  const notes = songNotes = onGuitar() ? strum(arrange(song.notes)) : song.notes;
+  const notes = songNotes = onGuitar() ? strum(letRing(enliven(arrange(song.notes)))) : enliven(song.notes);
   if (onGuitar()) frets = fretsFor(notes);
   duration = 0;
   range = { min: LAST, max: FIRST };
@@ -234,7 +234,7 @@ function scheduleSound(t) {
     const n = songNotes[nextNote];
     if (n.end <= t || silent(n)) continue;
     const a = audioCtx.currentTime + Math.max(0, n.start - t) / rate + (n.delay || 0);
-    const b = Math.max(a + 0.05, audioCtx.currentTime + (n.end - t) / rate);
+    const b = Math.max(a + 0.05, audioCtx.currentTime + (Math.max(n.end, n.ring || 0) - t) / rate);
     const voice = playNote(audioCtx, output, n, a, b, () => scheduled.delete(voice), chosenSound());
     if (voice) scheduled.add(voice);
   }

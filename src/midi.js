@@ -1,5 +1,6 @@
 // Lecteur minimal de fichiers MIDI standard (SMF, formats 0 et 1).
-// parseMidi(arrayBuffer) -> [{ midi, start, end, velocity }] (temps en secondes)
+// parseMidi(arrayBuffer) -> [{ midi, start, end, velocity, ring }] (temps en secondes)
+// ring : fin du son quand la pédale le prolonge après que la touche est relâchée
 
 export function parseMidi(arrayBuffer) {
   const data = new DataView(arrayBuffer);
@@ -23,7 +24,7 @@ export function parseMidi(arrayBuffer) {
   if (division & 0x8000) throw new Error('Division SMPTE non gérée');
 
   const tempos = [{ tick: 0, usPerQuarter: 500000 }];
-  const events = []; // { tick, type: 'on'|'off', midi, velocity }
+  const events = []; // { tick, type: 'on'|'off'|'pedal', midi, velocity, ch }
 
   for (let t = 0; t < nTracks; t++) {
     if (str(4) !== 'MTrk') throw new Error('Piste MIDI invalide');
@@ -48,11 +49,12 @@ export function parseMidi(arrayBuffer) {
         const skip = vlq(); // à lire avant : vlq avance déjà pos
         pos += skip;
       } else {
-        const kind = status & 0xf0;
+        const kind = status & 0xf0, ch = status & 15;
         const a = u8();
         const b = (kind === 0xc0 || kind === 0xd0) ? 0 : u8();
-        if (kind === 0x90 && b > 0) events.push({ tick, type: 'on', midi: a, velocity: b });
-        else if (kind === 0x80 || kind === 0x90) events.push({ tick, type: 'off', midi: a });
+        if (kind === 0x90 && b > 0) events.push({ tick, type: 'on', midi: a, velocity: b, ch });
+        else if (kind === 0x80 || kind === 0x90) events.push({ tick, type: 'off', midi: a, ch });
+        else if (kind === 0xb0 && a === 64) events.push({ tick, type: 'pedal', down: b >= 64, ch });
       }
     }
     pos = endPos;
@@ -70,17 +72,36 @@ export function parseMidi(arrayBuffer) {
   };
 
   events.sort((x, y) => x.tick - y.tick);
-  const open = new Map();
+  // Le canal 10 est la batterie : ses « notes » sont des tambours et des cymbales, pas des touches.
+  const drums = events.some((e) => e.type === 'on' && e.ch !== 9) ? 9 : -1;
+  const open = new Map(), held = new Map(); // held : par canal, notes relâchées que la pédale prolonge
   const notes = [];
+  const lift = (ch, tick, only) => {
+    held.set(ch, (held.get(ch) || []).filter((n) => {
+      if (only !== undefined && n.midi !== only) return true;
+      const ring = tickToSec(tick);
+      if (ring > n.end) n.ring = ring;
+      return false;
+    }));
+  };
+  const pedal = new Set();
   for (const ev of events) {
-    if (ev.type === 'on') {
+    if (ev.ch === drums) continue;
+    if (ev.type === 'pedal') {
+      if (ev.down) pedal.add(ev.ch); else { pedal.delete(ev.ch); lift(ev.ch, ev.tick); }
+    } else if (ev.type === 'on') {
+      for (const ch of held.keys()) lift(ch, ev.tick, ev.midi); // la même corde, rejouée
       open.set(ev.midi, { tick: ev.tick, velocity: ev.velocity });
     } else if (open.has(ev.midi)) {
       const o = open.get(ev.midi);
       open.delete(ev.midi);
-      notes.push({ midi: ev.midi, start: tickToSec(o.tick), end: tickToSec(ev.tick), velocity: o.velocity });
+      const note = { midi: ev.midi, start: tickToSec(o.tick), end: tickToSec(ev.tick), velocity: o.velocity };
+      notes.push(note);
+      if (pedal.has(ev.ch)) held.set(ev.ch, [...(held.get(ev.ch) || []), note]);
     }
   }
+  const last = events.length ? events[events.length - 1].tick : 0;
+  for (const ch of held.keys()) lift(ch, last);
   return notes.sort((x, y) => x.start - y.start);
 }
 

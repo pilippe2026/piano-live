@@ -1,4 +1,20 @@
-Sons de guitare (folk, classique, electrique, saturee) et de piano (doux, rhodes, bastringue)
+Guitare acoustique, cordes en acier (acier)
+Source : FSS Steel-String Acoustic Guitar 2020-05-21, projet FreePats, https://freepats.zenvoid.org/Guitar/steel-acoustic-guitar.html
+Copyright 2008 Gary Campion (FlameStudios), modifié en 2016-2020 par roberto@zenvoid.org pour FreePats
+Licence : GNU GPL version 3 ou ultérieure, avec l'exception spéciale de FreePats pour les compositions musicales ; texte dans
+acier/GPL-3.0.txt. Elle s'applique aux fichiers .mp3 de ce dossier, pas au reste de l'application. Les fichiers WAV d'origine
+se téléchargent à l'adresse ci-dessus.
+Modifications (janvier 2027) : une nuance (HV), une note par demi-ton, justesse et volume corrigés, durée raccourcie avec un fondu,
+conversion en MP3. Notes absentes de l'original (54, 81 et de 84 à 88) : la plus proche, transposée.
+
+Guitare classique, cordes en nylon (nylon)
+Source : University of Iowa Musical Instrument Samples, Lawrence Fritts, guitare Raimundo 118 jouée par Brian Penkrot (2011),
+https://theremin.music.uiowa.edu/MISguitar.html
+Conditions : « freely available […] may be downloaded and used for any projects, without restrictions »
+Modifications : nuances pp (p), mf (m) et ff (f), une note par demi-ton, justesse et volume corrigés, durée raccourcie avec un fondu,
+conversion en MP3. Quelques notes sont remplacées par leur voisine, transposée.
+
+Sons de guitare (electrique, saturee) et de piano (doux, rhodes, bastringue)
 Source : MuseScore_General_HQ 0.2.1, paquet Debian « musescore-general-soundfont-lossless »
 Licence : MIT, texte ci-dessous. Échantillons du piano à queue (doux, bastringue) : « Splendid Grand », domaine public.
 Modifications : une note sur trois jouée par FluidSynth sans réverbération, volume égalisé, durée raccourcie avec un fondu,
