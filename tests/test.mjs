@@ -138,7 +138,7 @@ console.log('Tous les tests passent.');
 
 // Sons : pour chaque son, chaque note a son enregistrement, à un demi-ton près
 {
-  const { pick, strum, SOUNDS } = await import('../src/sound.js');
+  const { pick, strum, enliven, letRing, SOUNDS } = await import('../src/sound.js');
   const { existsSync } = await import('node:fs');
   for (const sound of [...SOUNDS.piano, ...SOUNDS.guitar]) for (let m = sound.low; m <= sound.high; m++) for (const v of [1, 40, 64, 127]) {
     const p = pick(m, v, sound);
@@ -146,7 +146,18 @@ console.log('Tous les tests passent.');
     assert.ok(Math.abs(Math.log2(p.rate) * 12) <= 1.001);
   }
   assert.equal(pick(69, 88).rate, 1);
-  assert.ok(pick(60, 30).gain < pick(60, 60).gain);
+  assert.equal(new Set([25, 45, 62, 85, 115].map((v) => pick(60, v).key)).size, 5); // cinq nuances de piano
+  assert.ok(pick(60, 55).gain < pick(60, 62).gain);
+  assert.ok(pick(60, 30, SOUNDS.piano[2]).cut < pick(60, 50, SOUNDS.piano[2]).cut); // plus doux, donc moins brillant
+  for (let m = 21; m < 89; m += 3) assert.ok(existsSync(new URL(`../vendor/piano/r${m}.mp3`, import.meta.url)));
+  // Toutes les notes à la même force : la mélodie ressort. Un vrai jeu n'est pas touché.
+  const flat = Array.from({ length: 12 }, (_, i) => ({ midi: 48 + (i % 3) * 12, start: Math.floor(i / 3), end: Math.floor(i / 3) + 0.9, velocity: 80 }));
+  const alive = enliven(flat);
+  assert.ok(alive.every((n, i) => n.start === flat[i].start && (i % 3 ? true : alive[i + 2].velocity > n.velocity)));
+  const played = flat.map((n, i) => ({ ...n, velocity: 50 + i }));
+  assert.equal(enliven(played), played);
+  // Une corde pincée résonne jusqu'à la note suivante de la même corde
+  assert.deepEqual(letRing([{ string: 1, fret: 0, start: 0, end: 0.5 }, { string: 2, fret: 2, start: 0.5, end: 1 }, { string: 1, fret: 3, start: 1, end: 2 }]).map((n) => n.ring), [1, 1.35, 2.35]);
   const chord = [0, 2, 3].map((string) => ({ string, start: 1 }));
   assert.deepEqual(strum([...chord, { string: 1, start: 1.5 }]).map((n) => Math.round((n.delay || 0) * 1000)), [0, 13, 26, 0]);
   console.log('Sons des instruments OK');
@@ -160,6 +171,15 @@ console.log('Tous les tests passent.');
   const key = (n) => [n.midi, n.start.toFixed(2), n.end.toFixed(2), Math.max(1, Math.round(n.velocity))].join();
   assert.deepEqual(back.map(key).sort(), notes.map(key).sort());
   console.log('Export MIDI OK');
+}
+
+// Pédale : le son dure jusqu'à ce qu'elle se lève, ou que la même touche soit rejouée. La batterie (canal 10) est ignorée.
+{
+  const track = [0, 0xb0, 64, 127, 0, 0x90, 60, 80, 0, 0x90, 64, 80, 0, 0x99, 38, 100, 96, 0x80, 60, 0, 0, 0x80, 64, 0, 0, 0x89, 38, 0,
+    96, 0x90, 60, 80, 96, 0x80, 60, 0, 96, 0xb0, 64, 0, 0, 0xff, 0x2f, 0];
+  const file = new Uint8Array([0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 0, 0, 1, 0, 96, 0x4d, 0x54, 0x72, 0x6b, 0, 0, 0, track.length, ...track]);
+  assert.deepEqual(parseMidi(file.buffer).map((n) => [n.midi, n.start, n.end, n.ring]), [[60, 0, 0.5, 1], [64, 0, 0.5, 2], [60, 1, 1.5, 2]]);
+  console.log('Pédale OK');
 }
 
 // Fichier MIDI avec un message système avant la première note : le temps ne doit pas être décalé
